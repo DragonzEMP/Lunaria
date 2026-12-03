@@ -1,7 +1,10 @@
 package com.lunaria.musicplayer.player
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.Uri
+import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -25,8 +28,10 @@ import kotlinx.coroutines.launch
 object PlaybackManager {
 
     private var exoPlayer: ExoPlayer? = null
+    private var appContext: Context? = null
     private val scope = CoroutineScope(Dispatchers.Main + Job())
     private var progressJob: Job? = null
+    private var lastVisualizerMediaId: String? = null
 
     private val _currentTrack = MutableStateFlow<AudioTrack?>(null)
     val currentTrack: StateFlow<AudioTrack?> = _currentTrack.asStateFlow()
@@ -58,7 +63,28 @@ object PlaybackManager {
 
     fun getAudioSessionId(): Int = exoPlayer?.audioSessionId ?: 0
 
+    private fun hasRecordAudioPermission(): Boolean {
+        val ctx = appContext ?: return false
+        return ContextCompat.checkSelfPermission(
+            ctx,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun syncAudioEffectsAndVisualizer(sessionId: Int, forceVisualizerReattach: Boolean = false) {
+        if (sessionId <= 0) return
+        AudioFxManager.attachToAudioSession(sessionId)
+        val hasPerm = hasRecordAudioPermission()
+        VisualizerManager.attachToAudioSession(
+            audioSessionId = sessionId,
+            hasPermission = hasPerm,
+            forceReattach = forceVisualizerReattach
+        )
+        VisualizerManager.setPlaybackActive(exoPlayer?.isPlaying == true || _isPlaying.value)
+    }
+
     fun initialize(context: Context) {
+        appContext = context.applicationContext
         if (exoPlayer != null) return
 
         val audioAttributes = AudioAttributes.Builder()
@@ -79,12 +105,21 @@ object PlaybackManager {
                 }
                 shuffleModeEnabled = _isShuffle.value
                 addListener(object : Player.Listener {
+                    override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                        syncAudioEffectsAndVisualizer(audioSessionId, forceVisualizerReattach = true)
+                    }
+
                     override fun onIsPlayingChanged(playing: Boolean) {
                         _isPlaying.value = playing
-                        VisualizerManager.setPlaybackActive(playing)
                         if (playing) {
+                            val sessionId = audioSessionId
+                            if (sessionId > 0) {
+                                syncAudioEffectsAndVisualizer(sessionId)
+                            }
+                            VisualizerManager.setPlaybackActive(true)
                             startProgressUpdates()
                         } else {
+                            VisualizerManager.setPlaybackActive(false)
                             stopProgressUpdates()
                         }
                     }
@@ -92,10 +127,12 @@ object PlaybackManager {
                     override fun onPlaybackStateChanged(playbackState: Int) {
                         if (playbackState == Player.STATE_READY) {
                             _durationMs.value = duration.coerceAtLeast(0L)
-                            val sessionId = audioSessionId
-                            if (sessionId > 0) {
-                                AudioFxManager.attachToAudioSession(sessionId)
+                            val mediaId = currentMediaItem?.mediaId
+                            val mediaChanged = mediaId != null && mediaId != lastVisualizerMediaId
+                            if (mediaChanged) {
+                                lastVisualizerMediaId = mediaId
                             }
+                            syncAudioEffectsAndVisualizer(audioSessionId, forceVisualizerReattach = mediaChanged)
                         } else if (playbackState == Player.STATE_ENDED) {
                             if (_repeatMode.value != 0) {
                                 skipToNext()
@@ -110,12 +147,19 @@ object PlaybackManager {
                         if (currentIdx in list.indices) {
                             _currentTrack.value = list[currentIdx]
                         }
+                        val mediaId = mediaItem?.mediaId
+                        if (mediaId != null && mediaId != lastVisualizerMediaId) {
+                            lastVisualizerMediaId = mediaId
+                            if (audioSessionId > 0) {
+                                syncAudioEffectsAndVisualizer(audioSessionId, forceVisualizerReattach = true)
+                            }
+                        }
                     }
                 })
 
                 val initialSessionId = audioSessionId
                 if (initialSessionId > 0) {
-                    AudioFxManager.attachToAudioSession(initialSessionId)
+                    syncAudioEffectsAndVisualizer(initialSessionId)
                 }
             }
     }
@@ -297,7 +341,7 @@ object PlaybackManager {
                         _durationMs.value = player.duration
                     }
                 }
-                delay(250)
+                delay(100)
             }
         }
     }

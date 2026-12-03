@@ -3,6 +3,7 @@ package com.lunaria.musicplayer.ui.settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,29 +21,40 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ColorLens
+import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.Waves
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.abs
+import com.lunaria.musicplayer.player.VisualizerStyle
 import com.lunaria.musicplayer.ui.components.CosmicParticleEffect
 import com.lunaria.musicplayer.ui.theme.BackgroundDark
 import com.lunaria.musicplayer.ui.theme.CopyrightColor
@@ -60,15 +72,44 @@ import com.lunaria.musicplayer.ui.theme.ThemeManager
 fun SettingsScreen(
     onRescanClick: () -> Unit = {},
     onSwitchMode: (() -> Unit)? = null,
+    onBackClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val currentTheme by ThemeManager.currentTheme.collectAsState()
+    val currentVisualizerStyle by ThemeManager.visualizerStyle.collectAsState()
     val themeColors = LocalThemeColors.current
+    var horizontalDragOffset by remember { mutableFloatStateOf(0f) }
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(BackgroundDark)
+            .then(
+                if (onBackClick != null) {
+                    Modifier.pointerInput(onBackClick) {
+                        detectHorizontalDragGestures(
+                            onDragStart = { horizontalDragOffset = 0f },
+                            onDragEnd = {
+                                if (abs(horizontalDragOffset) > 100f) {
+                                    onBackClick()
+                                }
+                                horizontalDragOffset = 0f
+                            },
+                            onDragCancel = { horizontalDragOffset = 0f },
+                            onHorizontalDrag = { change, dragAmount ->
+                                horizontalDragOffset += dragAmount
+                                if (abs(horizontalDragOffset) > 120f) {
+                                    change.consume()
+                                    onBackClick()
+                                    horizontalDragOffset = 0f
+                                }
+                            }
+                        )
+                    }
+                } else {
+                    Modifier
+                }
+            )
     ) {
         CosmicParticleEffect(
             modifier = Modifier.fillMaxSize(),
@@ -88,20 +129,38 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(42.dp)
-                            .clip(CircleShape)
-                            .background(SurfaceDark)
-                            .border(1.dp, themeColors.primaryGlow, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.ColorLens,
-                            contentDescription = null,
-                            tint = themeColors.secondaryAccent,
-                            modifier = Modifier.size(22.dp)
-                        )
+                    if (onBackClick != null) {
+                        IconButton(
+                            onClick = onBackClick,
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(CircleShape)
+                                .background(SurfaceDark)
+                                .border(1.dp, themeColors.primaryGlow, CircleShape)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Back",
+                                tint = themeColors.secondaryAccent,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(CircleShape)
+                                .background(SurfaceDark)
+                                .border(1.dp, themeColors.primaryGlow, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ColorLens,
+                                contentDescription = null,
+                                tint = themeColors.secondaryAccent,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
                     }
                     Spacer(modifier = Modifier.width(14.dp))
                     Column {
@@ -135,6 +194,26 @@ fun SettingsScreen(
                             palette = palette,
                             isSelected = isSelected,
                             onSelect = { ThemeManager.applyPalette(palette) }
+                        )
+                    }
+                }
+            }
+
+            // Section 2: Visualizer Style Switcher
+            item {
+                SettingsSectionHeader(title = "VISUALIZER STYLE", icon = Icons.Default.Equalizer)
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    VisualizerStyle.entries.forEach { style ->
+                        val isSelected = currentVisualizerStyle == style
+                        VisualizerStyleCard(
+                            style = style,
+                            isSelected = isSelected,
+                            primaryGlow = themeColors.primaryGlow,
+                            secondaryAccent = themeColors.secondaryAccent,
+                            onSelect = { ThemeManager.setVisualizerStyle(style) }
                         )
                     }
                 }
@@ -357,6 +436,103 @@ private fun PaletteCard(
                         .size(24.dp)
                         .clip(CircleShape)
                         .background(palette.secondaryAccent),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Check,
+                        contentDescription = "Active",
+                        tint = SurfaceDark,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VisualizerStyleCard(
+    style: VisualizerStyle,
+    isSelected: Boolean,
+    primaryGlow: Color,
+    secondaryAccent: Color,
+    onSelect: () -> Unit
+) {
+    val borderColor = if (isSelected) secondaryAccent else primaryGlow.copy(alpha = 0.25f)
+    val glowWidth = if (isSelected) 1.8.dp else 1.dp
+
+    val styleIcon = when (style) {
+        VisualizerStyle.LED_SPECTRUM -> Icons.Default.Equalizer
+        VisualizerStyle.AURORA_WAVE -> Icons.Default.Waves
+        VisualizerStyle.CYBER_PULSE -> Icons.Default.AutoAwesome
+    }
+
+    val previewGradient = when (style) {
+        VisualizerStyle.LED_SPECTRUM -> listOf(Color(0xFFFFB300), Color(0xFFFF2A6D), Color(0xFF00F0FF), Color(0xFF00FF88))
+        VisualizerStyle.AURORA_WAVE -> listOf(Color(0xFF00F0FF), Color(0xFF9C47FC), Color(0xFFFF2A85))
+        VisualizerStyle.CYBER_PULSE -> listOf(Color(0xFF00F0FF), Color(0xFF9C47FC))
+    }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .border(glowWidth, borderColor, RoundedCornerShape(14.dp))
+            .clickable { onSelect() },
+        color = SurfaceDark.copy(alpha = 0.85f),
+        shape = RoundedCornerShape(14.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(width = 48.dp, height = 28.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Brush.horizontalGradient(previewGradient)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = styleIcon,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(14.dp))
+
+                Column {
+                    Text(
+                        text = style.title,
+                        color = if (isSelected) secondaryAccent else MetallicText,
+                        fontSize = 14.sp,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = style.description,
+                        color = MetallicMuted,
+                        fontSize = 11.sp
+                    )
+                }
+            }
+
+            if (isSelected) {
+                Spacer(modifier = Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .background(secondaryAccent),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(

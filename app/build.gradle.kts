@@ -12,12 +12,15 @@ android {
         applicationId = "com.lunaria.musicplayer"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "2.0.2"
+        versionCode = 9
+        versionName = "2.8"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
             useSupportLibrary = true
+        }
+        ndk {
+            abiFilters += listOf("arm64-v8a")
         }
     }
 
@@ -46,6 +49,16 @@ android {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
+    }
+    applicationVariants.all {
+        val variant = this
+        variant.outputs
+            .map { it as com.android.build.gradle.internal.api.BaseVariantOutputImpl }
+            .forEach { output ->
+                if (variant.buildType.name == "debug") {
+                    output.outputFileName = "Lunaria.apk"
+                }
+            }
     }
 }
 
@@ -88,6 +101,9 @@ dependencies {
     implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.27.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.google.code.gson:gson:2.10.1")
+
+    // Lightweight LAME MP3-only Encoder (paired with Android MediaExtractor + MediaCodec)
+    implementation("com.github.kaushik-naik:TAndroidLame:a485052f28")
 
     // Debugging & Tooling
     debugImplementation("androidx.compose.ui:ui-tooling")

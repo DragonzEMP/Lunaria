@@ -7,6 +7,7 @@ import com.google.gson.JsonObject
 import com.lunaria.musicplayer.online.model.OnlineTrack
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -15,6 +16,7 @@ import java.util.concurrent.TimeUnit
 
 object YouTubeApiConfig {
     const val INNERTUBE_SEARCH_URL = "https://www.youtube.com/youtubei/v1/search?prettyPrint=false"
+    const val SUGGEST_URL = "https://suggestqueries.google.com/complete/search"
     const val USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
 }
 
@@ -184,5 +186,74 @@ class YouTubeSearchService(
         }
 
         return null
+    }
+
+    /**
+     * Fetches YouTube-style live autocomplete suggestions for a partial query.
+     */
+    suspend fun fetchSearchSuggestions(query: String): List<String> = withContext(Dispatchers.IO) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return@withContext emptyList()
+
+        try {
+            val url = YouTubeApiConfig.SUGGEST_URL.toHttpUrl().newBuilder()
+                .addQueryParameter("client", "youtube")
+                .addQueryParameter("ds", "yt")
+                .addQueryParameter("alt", "json")
+                .addQueryParameter("q", trimmed)
+                .build()
+
+            val request = Request.Builder()
+                .url(url)
+                .header("User-Agent", YouTubeApiConfig.USER_AGENT)
+                .get()
+                .build()
+
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@withContext emptyList()
+                val rawBody = response.body?.string()?.trim().orEmpty()
+                if (rawBody.isEmpty()) return@withContext emptyList()
+
+                // Strip optional JSONP wrapper if returned (e.g. window.google.ac.h([...]))
+                val jsonPayload = if (rawBody.startsWith("[")) {
+                    rawBody
+                } else {
+                    val startIdx = rawBody.indexOf('[')
+                    val endIdx = rawBody.lastIndexOf(']')
+                    if (startIdx >= 0 && endIdx > startIdx) {
+                        rawBody.substring(startIdx, endIdx + 1)
+                    } else {
+                        return@withContext emptyList()
+                    }
+                }
+
+                val rootArray = gson.fromJson(jsonPayload, JsonElement::class.java)?.asJsonArray
+                    ?: return@withContext emptyList()
+                if (rootArray.size() < 2 || !rootArray.get(1).isJsonArray) {
+                    return@withContext emptyList()
+                }
+
+                val suggestionsArray = rootArray.get(1).asJsonArray
+                val parsed = mutableListOf<String>()
+                val seen = mutableSetOf<String>()
+
+                for (entry in suggestionsArray) {
+                    val suggestionText = when {
+                        entry.isJsonPrimitive -> entry.asString
+                        entry.isJsonArray && entry.asJsonArray.size() > 0 ->
+                            entry.asJsonArray.get(0)?.takeIf { it.isJsonPrimitive }?.asString
+                        else -> null
+                    }?.trim()
+
+                    if (!suggestionText.isNullOrBlank() && seen.add(suggestionText.lowercase())) {
+                        parsed.add(suggestionText)
+                        if (parsed.size >= 10) break
+                    }
+                }
+                parsed
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
     }
 }

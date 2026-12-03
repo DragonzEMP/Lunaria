@@ -7,7 +7,9 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -31,6 +33,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -38,21 +41,30 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.NorthWest
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
@@ -82,6 +94,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
+import com.lunaria.musicplayer.online.AudioDownloadManager
 import com.lunaria.musicplayer.online.model.OnlinePlaylist
 import com.lunaria.musicplayer.online.model.OnlineTrack
 import com.lunaria.musicplayer.player.AudioFxManager
@@ -89,6 +102,7 @@ import com.lunaria.musicplayer.player.PlaybackManager
 import com.lunaria.musicplayer.ui.components.MiniPlayer
 import com.lunaria.musicplayer.ui.equalizer.EqualizerScreen
 import com.lunaria.musicplayer.ui.player.NowPlayingScreen
+import com.lunaria.musicplayer.ui.settings.SettingsScreen
 import com.lunaria.musicplayer.ui.theme.LocalThemeColors
 
 @Composable
@@ -113,12 +127,40 @@ fun OnlinePlayScreen(
     val extractingTrackTitle by viewModel.extractingTrackTitle.collectAsState()
     val extractionErrorMessage by viewModel.extractionErrorMessage.collectAsState()
 
+    val isHomeLoading by viewModel.isHomeLoading.collectAsState()
+    val isHomeLoadingMore by viewModel.isHomeLoadingMore.collectAsState()
+    val canLoadMoreHome by viewModel.canLoadMoreHome.collectAsState()
+    val homeErrorMessage by viewModel.homeErrorMessage.collectAsState()
+    val quickPicks by viewModel.quickPicks.collectAsState()
+    val seedSectionQuery by viewModel.seedSectionQuery.collectAsState()
+    val seedSectionTracks by viewModel.seedSectionTracks.collectAsState()
+    val tasteSectionTracks by viewModel.tasteSectionTracks.collectAsState()
+
+    val searchSuggestions by viewModel.searchSuggestions.collectAsState()
+    val showSuggestions by viewModel.showSuggestions.collectAsState()
+
+    val activeDownloadVideoId by AudioDownloadManager.activeDownloadVideoId.collectAsState()
+    val downloadStatusText by AudioDownloadManager.downloadStatusText.collectAsState()
+    val downloadFeedback by AudioDownloadManager.feedbackEvent.collectAsState()
+
     val currentTrack by PlaybackManager.currentTrack.collectAsState()
+
+    androidx.compose.runtime.LaunchedEffect(downloadFeedback?.id) {
+        downloadFeedback?.let { event ->
+            Toast.makeText(
+                context,
+                event.message,
+                if (event.isError) Toast.LENGTH_LONG else Toast.LENGTH_SHORT
+            ).show()
+            AudioDownloadManager.consumeFeedback()
+        }
+    }
 
     var trackForPlaylistDialog by remember { mutableStateOf<OnlineTrack?>(null) }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
     var isNowPlayingExpanded by remember { mutableStateOf(false) }
     var showEqualizerSheet by remember { mutableStateOf(false) }
+    var showSettingsSheet by remember { mutableStateOf(false) }
 
     // Disable EQ by default when entering Online Play mode unless user manually enabled it during this session
     androidx.compose.runtime.LaunchedEffect(Unit) {
@@ -129,11 +171,11 @@ fun OnlinePlayScreen(
         }
     }
 
-    BackHandler(enabled = isNowPlayingExpanded || showEqualizerSheet) {
-        if (showEqualizerSheet) {
-            showEqualizerSheet = false
-        } else {
-            isNowPlayingExpanded = false
+    BackHandler(enabled = isNowPlayingExpanded || showEqualizerSheet || showSettingsSheet) {
+        when {
+            showSettingsSheet -> showSettingsSheet = false
+            showEqualizerSheet -> showEqualizerSheet = false
+            else -> isNowPlayingExpanded = false
         }
     }
 
@@ -144,9 +186,10 @@ fun OnlinePlayScreen(
             .statusBarsPadding()
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Header: Title & Switch Mode Button
+            // Header: Title, Switch Mode Button & Settings Menu Button
             OnlineTopBar(
                 onSwitchMode = onSwitchMode,
+                onOpenMenu = { showSettingsSheet = true },
                 themeColors = themeColors
             )
 
@@ -247,7 +290,61 @@ fun OnlinePlayScreen(
                 }
             }
 
-            // Mode Tabs (Search, Saved, Playlists)
+            // MP3 Download & Conversion Progress Banner
+            AnimatedVisibility(
+                visible = downloadStatusText != null,
+                enter = fadeIn() + slideInVertically(),
+                exit = fadeOut() + slideOutVertically()
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .border(
+                            width = 1.dp,
+                            brush = Brush.horizontalGradient(
+                                listOf(themeColors.secondaryAccent, themeColors.primaryGlow)
+                            ),
+                            shape = RoundedCornerShape(12.dp)
+                        ),
+                    color = themeColors.surfaceDark.copy(alpha = 0.95f),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            color = themeColors.secondaryAccent,
+                            strokeWidth = 2.dp
+                        )
+                        Text(
+                            text = downloadStatusText.orEmpty(),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = { AudioDownloadManager.cancelDownload() },
+                            modifier = Modifier.size(24.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Cancel Download",
+                                tint = themeColors.metallicMuted,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Mode Tabs (Home, Search, Saved, Playlists)
             OnlineTabRow(
                 selectedTab = selectedTab,
                 onTabSelected = { viewModel.selectTab(it) },
@@ -261,6 +358,29 @@ fun OnlinePlayScreen(
                     .weight(1f)
             ) {
                 when (selectedTab) {
+                    OnlineTab.HOME -> {
+                        HomeTabContent(
+                            hasSeeds = searchHistory.isNotEmpty() || savedTracks.isNotEmpty(),
+                            isLoading = isHomeLoading,
+                            isLoadingMore = isHomeLoadingMore,
+                            canLoadMore = canLoadMoreHome,
+                            errorMessage = homeErrorMessage,
+                            quickPicks = quickPicks,
+                            seedQuery = seedSectionQuery,
+                            seedTracks = seedSectionTracks,
+                            tasteTracks = tasteSectionTracks,
+                            savedTracks = savedTracks,
+                            activeDownloadVideoId = activeDownloadVideoId,
+                            onStartSearching = { viewModel.selectTab(OnlineTab.SEARCH) },
+                            onRefreshFeed = { viewModel.refreshHomeFeed() },
+                            onLoadMore = { viewModel.loadMoreHomeFeed() },
+                            onPlayTrack = { viewModel.playTrack(it) },
+                            onToggleSave = { viewModel.toggleSaveTrack(it) },
+                            onAddToPlaylist = { trackForPlaylistDialog = it },
+                            onDownloadTrack = { viewModel.downloadTrackAsMp3(it) },
+                            themeColors = themeColors
+                        )
+                    }
                     OnlineTab.SEARCH -> {
                         SearchTabContent(
                             searchQuery = searchQuery,
@@ -269,29 +389,40 @@ fun OnlinePlayScreen(
                                 focusManager.clearFocus()
                                 viewModel.performSearch()
                             },
+                            suggestions = searchSuggestions,
+                            showSuggestions = showSuggestions,
+                            onSelectSuggestion = { suggestion ->
+                                focusManager.clearFocus()
+                                viewModel.selectSuggestion(suggestion)
+                            },
                             isSearching = isSearching,
                             results = searchResults,
                             errorMessage = searchErrorMessage,
                             history = searchHistory,
                             onSelectHistory = {
                                 focusManager.clearFocus()
+                                viewModel.dismissSuggestions()
                                 viewModel.performSearch(it)
                             },
                             onRemoveHistory = { viewModel.removeSearchHistory(it) },
                             onClearHistory = { viewModel.clearSearchHistory() },
                             savedTracks = savedTracks,
+                            activeDownloadVideoId = activeDownloadVideoId,
                             onToggleSave = { viewModel.toggleSaveTrack(it) },
                             onPlayTrack = { viewModel.playTrack(it) },
                             onAddToPlaylist = { trackForPlaylistDialog = it },
+                            onDownloadTrack = { viewModel.downloadTrackAsMp3(it) },
                             themeColors = themeColors
                         )
                     }
                     OnlineTab.SAVED -> {
                         SavedTabContent(
                             savedTracks = savedTracks,
+                            activeDownloadVideoId = activeDownloadVideoId,
                             onPlayTrack = { viewModel.playTrack(it) },
                             onRemoveSave = { viewModel.toggleSaveTrack(it) },
                             onAddToPlaylist = { trackForPlaylistDialog = it },
+                            onDownloadTrack = { viewModel.downloadTrackAsMp3(it) },
                             themeColors = themeColors
                         )
                     }
@@ -394,12 +525,44 @@ fun OnlinePlayScreen(
                 }
             )
         }
+
+        // Settings / Menu Overlay
+        AnimatedVisibility(
+            visible = showSettingsSheet,
+            enter = slideInHorizontally(
+                initialOffsetX = { it },
+                animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing)
+            ) + fadeIn(animationSpec = tween(250)),
+            exit = slideOutHorizontally(
+                targetOffsetX = { it },
+                animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing)
+            ) + fadeOut(animationSpec = tween(220)),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            SettingsScreen(
+                onRescanClick = {
+                    Toast.makeText(
+                        context,
+                        "Switch to Local Play to rescan offline audio files",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                },
+                onSwitchMode = {
+                    showSettingsSheet = false
+                    onSwitchMode()
+                },
+                onBackClick = {
+                    showSettingsSheet = false
+                }
+            )
+        }
     }
 }
 
 @Composable
 private fun OnlineTopBar(
     onSwitchMode: () -> Unit,
+    onOpenMenu: () -> Unit,
     themeColors: com.lunaria.musicplayer.ui.theme.ThemeColors
 ) {
     Row(
@@ -409,7 +572,7 @@ private fun OnlineTopBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Column {
+        Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = "ONLINE PLAY",
                 fontSize = 20.sp,
@@ -420,43 +583,76 @@ private fun OnlineTopBar(
             Text(
                 text = "Stream • Discover • Cloud Playlists",
                 fontSize = 11.sp,
-                color = themeColors.metallicMuted
+                color = themeColors.metallicMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
 
-        // Switch Mode Button
-        Surface(
-            modifier = Modifier
-                .clip(RoundedCornerShape(20.dp))
-                .clickable { onSwitchMode() }
-                .border(
-                    width = 1.dp,
-                    brush = Brush.horizontalGradient(
-                        listOf(
-                            themeColors.primaryGlow.copy(alpha = 0.6f),
-                            themeColors.secondaryAccent.copy(alpha = 0.6f)
-                        )
-                    ),
-                    shape = RoundedCornerShape(20.dp)
-                ),
-            color = themeColors.surfaceDark.copy(alpha = 0.7f)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            // Switch Mode Button
+            Surface(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(20.dp))
+                    .clickable { onSwitchMode() }
+                    .border(
+                        width = 1.dp,
+                        brush = Brush.horizontalGradient(
+                            listOf(
+                                themeColors.primaryGlow.copy(alpha = 0.6f),
+                                themeColors.secondaryAccent.copy(alpha = 0.6f)
+                            )
+                        ),
+                        shape = RoundedCornerShape(20.dp)
+                    ),
+                color = themeColors.surfaceDark.copy(alpha = 0.7f)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.SwapHoriz,
+                        contentDescription = "Switch Mode",
+                        tint = themeColors.secondaryAccent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "Switch Mode",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = themeColors.metallicText
+                    )
+                }
+            }
+
+            // Neon Menu / Settings Button
+            IconButton(
+                onClick = onOpenMenu,
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(themeColors.surfaceDark.copy(alpha = 0.8f))
+                    .border(
+                        width = 1.dp,
+                        brush = Brush.linearGradient(
+                            listOf(
+                                themeColors.primaryGlow.copy(alpha = 0.75f),
+                                themeColors.secondaryAccent.copy(alpha = 0.75f)
+                            )
+                        ),
+                        shape = CircleShape
+                    )
             ) {
                 Icon(
-                    imageVector = Icons.Default.SwapHoriz,
-                    contentDescription = "Switch Mode",
+                    imageVector = Icons.Default.Menu,
+                    contentDescription = "Menu and Settings",
                     tint = themeColors.secondaryAccent,
-                    modifier = Modifier.size(16.dp)
-                )
-                Text(
-                    text = "Switch Mode",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = themeColors.metallicText
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }
@@ -473,7 +669,7 @@ private fun OnlineTabRow(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         OnlineTab.values().forEach { tab ->
             val isSelected = selectedTab == tab
@@ -497,13 +693,403 @@ private fun OnlineTabRow(
                 ) {
                     Text(
                         text = tab.title,
-                        fontSize = 13.sp,
+                        fontSize = 12.sp,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (isSelected) themeColors.secondaryAccent else themeColors.metallicMuted
+                        color = if (isSelected) themeColors.secondaryAccent else themeColors.metallicMuted,
+                        maxLines = 1
                     )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun HomeTabContent(
+    hasSeeds: Boolean,
+    isLoading: Boolean,
+    isLoadingMore: Boolean,
+    canLoadMore: Boolean,
+    errorMessage: String?,
+    quickPicks: List<OnlineTrack>,
+    seedQuery: String?,
+    seedTracks: List<OnlineTrack>,
+    tasteTracks: List<OnlineTrack>,
+    savedTracks: List<OnlineTrack>,
+    activeDownloadVideoId: String?,
+    onStartSearching: () -> Unit,
+    onRefreshFeed: () -> Unit,
+    onLoadMore: () -> Unit,
+    onPlayTrack: (OnlineTrack) -> Unit,
+    onToggleSave: (OnlineTrack) -> Unit,
+    onAddToPlaylist: (OnlineTrack) -> Unit,
+    onDownloadTrack: (OnlineTrack) -> Unit,
+    themeColors: com.lunaria.musicplayer.ui.theme.ThemeColors
+) {
+    if (!hasSeeds && !isLoading && quickPicks.isEmpty() && seedTracks.isEmpty() && tasteTracks.isEmpty()) {
+        // Empty State (No Search History & No Saved Tracks)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .border(
+                        width = 1.2.dp,
+                        brush = Brush.linearGradient(
+                            listOf(themeColors.primaryGlow, themeColors.secondaryAccent)
+                        ),
+                        shape = RoundedCornerShape(22.dp)
+                    ),
+                color = themeColors.surfaceDark.copy(alpha = 0.9f),
+                shape = RoundedCornerShape(22.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 28.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(CircleShape)
+                            .background(themeColors.primaryGlow.copy(alpha = 0.16f))
+                            .border(1.dp, themeColors.secondaryAccent.copy(alpha = 0.6f), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.AutoAwesome,
+                            contentDescription = null,
+                            tint = themeColors.secondaryAccent,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
+
+                    Text(
+                        text = "Your Personal Mix Awaits",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        textAlign = TextAlign.Center
+                    )
+
+                    Text(
+                        text = "Search for a few songs to unlock personalized recommendations.",
+                        fontSize = 13.sp,
+                        color = themeColors.metallicMuted,
+                        textAlign = TextAlign.Center,
+                        lineHeight = 18.sp
+                    )
+
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    Button(
+                        onClick = onStartSearching,
+                        colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent),
+                        contentPadding = PaddingValues(0.dp),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(themeColors.primaryGlow, themeColors.secondaryAccent)
+                                    ),
+                                    shape = RoundedCornerShape(14.dp)
+                                )
+                                .padding(horizontal = 24.dp, vertical = 12.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Start Searching",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        // Home Header with Shuffle / Refresh Feed button
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "For You",
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+                Text(
+                    text = "Curated from your searches & saved vibes",
+                    fontSize = 11.sp,
+                    color = themeColors.metallicMuted
+                )
+            }
+
+            IconButton(
+                onClick = onRefreshFeed,
+                enabled = !isLoading,
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(themeColors.surfaceDark)
+                    .border(
+                        width = 1.dp,
+                        color = themeColors.secondaryAccent.copy(alpha = if (isLoading) 0.25f else 0.65f),
+                        shape = CircleShape
+                    )
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Shuffle,
+                    contentDescription = "Shuffle / Refresh Feed",
+                    tint = if (isLoading) themeColors.metallicMuted else themeColors.secondaryAccent,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+
+        when {
+            isLoading && quickPicks.isEmpty() && seedTracks.isEmpty() && tasteTracks.isEmpty() -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        CircularProgressIndicator(color = themeColors.secondaryAccent)
+                        Text(
+                            text = "Curating your personal mix...",
+                            fontSize = 13.sp,
+                            color = themeColors.metallicMuted
+                        )
+                    }
+                }
+            }
+
+            errorMessage != null && quickPicks.isEmpty() && seedTracks.isEmpty() && tasteTracks.isEmpty() -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, Color(0xFFFF5252).copy(alpha = 0.5f), RoundedCornerShape(16.dp)),
+                        color = themeColors.surfaceDark,
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(20.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = errorMessage,
+                                fontSize = 13.sp,
+                                color = Color(0xFFFFCDD2),
+                                textAlign = TextAlign.Center
+                            )
+                            TextButton(onClick = onRefreshFeed) {
+                                Icon(
+                                    imageVector = Icons.Default.Refresh,
+                                    contentDescription = null,
+                                    tint = themeColors.secondaryAccent,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Refresh Mix", color = themeColors.secondaryAccent, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+
+            else -> {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (quickPicks.isNotEmpty()) {
+                        item(key = "header_quick_picks") {
+                            HomeSectionHeader(
+                                title = "Quick Picks",
+                                accentColor = themeColors.secondaryAccent
+                            )
+                        }
+
+                        items(quickPicks, key = { "qp_${it.videoId}" }) { track ->
+                            val isSaved = savedTracks.any { it.videoId == track.videoId }
+                            OnlineTrackRowItem(
+                                track = track,
+                                isSaved = isSaved,
+                                isDownloading = activeDownloadVideoId == track.videoId,
+                                onPlay = { onPlayTrack(track) },
+                                onToggleSave = { onToggleSave(track) },
+                                onAddToPlaylist = { onAddToPlaylist(track) },
+                                onDownload = { onDownloadTrack(track) },
+                                themeColors = themeColors
+                            )
+                        }
+                    }
+
+                    if (!seedQuery.isNullOrBlank() && seedTracks.isNotEmpty()) {
+                        item(key = "header_because_searched") {
+                            HomeSectionHeader(
+                                title = "Because You Searched \"$seedQuery\"",
+                                accentColor = themeColors.primaryGlow,
+                                topPadding = 12.dp
+                            )
+                        }
+
+                        items(seedTracks, key = { "seed_${it.videoId}" }) { track ->
+                            val isSaved = savedTracks.any { it.videoId == track.videoId }
+                            OnlineTrackRowItem(
+                                track = track,
+                                isSaved = isSaved,
+                                isDownloading = activeDownloadVideoId == track.videoId,
+                                onPlay = { onPlayTrack(track) },
+                                onToggleSave = { onToggleSave(track) },
+                                onAddToPlaylist = { onAddToPlaylist(track) },
+                                onDownload = { onDownloadTrack(track) },
+                                themeColors = themeColors
+                            )
+                        }
+                    }
+
+                    if (tasteTracks.isNotEmpty()) {
+                        item(key = "header_more_taste") {
+                            HomeSectionHeader(
+                                title = "More From Your Taste",
+                                accentColor = themeColors.secondaryAccent,
+                                topPadding = 12.dp
+                            )
+                        }
+
+                        items(tasteTracks, key = { "taste_${it.videoId}" }) { track ->
+                            val isSaved = savedTracks.any { it.videoId == track.videoId }
+                            OnlineTrackRowItem(
+                                track = track,
+                                isSaved = isSaved,
+                                isDownloading = activeDownloadVideoId == track.videoId,
+                                onPlay = { onPlayTrack(track) },
+                                onToggleSave = { onToggleSave(track) },
+                                onAddToPlaylist = { onAddToPlaylist(track) },
+                                onDownload = { onDownloadTrack(track) },
+                                themeColors = themeColors
+                            )
+                        }
+                    }
+
+                    if (canLoadMore) {
+                        item(key = "home_show_more_btn") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 10.dp, bottom = 14.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .clickable(enabled = !isLoadingMore) { onLoadMore() }
+                                        .border(
+                                            width = 1.2.dp,
+                                            brush = Brush.horizontalGradient(
+                                                listOf(themeColors.primaryGlow, themeColors.secondaryAccent)
+                                            ),
+                                            shape = RoundedCornerShape(16.dp)
+                                        ),
+                                    color = themeColors.primaryGlow.copy(alpha = 0.16f)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 13.dp),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        if (isLoadingMore) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(18.dp),
+                                                color = themeColors.secondaryAccent,
+                                                strokeWidth = 2.dp
+                                            )
+                                            Spacer(modifier = Modifier.width(10.dp))
+                                            Text(
+                                                text = "Loading More...",
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = themeColors.secondaryAccent
+                                            )
+                                        } else {
+                                            Text(
+                                                text = "Show More",
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White,
+                                                letterSpacing = 0.6.sp
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeSectionHeader(
+    title: String,
+    accentColor: Color,
+    topPadding: androidx.compose.ui.unit.Dp = 4.dp
+) {
+    Row(
+        modifier = Modifier.padding(top = topPadding, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(width = 4.dp, height = 16.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(accentColor)
+        )
+        Text(
+            text = title,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -513,6 +1099,9 @@ private fun SearchTabContent(
     searchQuery: String,
     onQueryChange: (String) -> Unit,
     onSearch: () -> Unit,
+    suggestions: List<String>,
+    showSuggestions: Boolean,
+    onSelectSuggestion: (String) -> Unit,
     isSearching: Boolean,
     results: List<OnlineTrack>,
     errorMessage: String?,
@@ -521,9 +1110,11 @@ private fun SearchTabContent(
     onRemoveHistory: (String) -> Unit,
     onClearHistory: () -> Unit,
     savedTracks: List<OnlineTrack>,
+    activeDownloadVideoId: String?,
     onToggleSave: (OnlineTrack) -> Unit,
     onPlayTrack: (OnlineTrack) -> Unit,
     onAddToPlaylist: (OnlineTrack) -> Unit,
+    onDownloadTrack: (OnlineTrack) -> Unit,
     themeColors: com.lunaria.musicplayer.ui.theme.ThemeColors
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
@@ -597,6 +1188,68 @@ private fun SearchTabContent(
                         tint = themeColors.secondaryAccent,
                         modifier = Modifier.size(20.dp)
                     )
+                }
+            }
+        }
+
+        // Live YouTube-Style Autocomplete Suggestions Dropdown
+        AnimatedVisibility(
+            visible = showSuggestions && suggestions.isNotEmpty(),
+            enter = fadeIn() + slideInVertically(),
+            exit = fadeOut() + slideOutVertically()
+        ) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .border(
+                        width = 1.dp,
+                        brush = Brush.horizontalGradient(
+                            listOf(themeColors.primaryGlow.copy(alpha = 0.65f), themeColors.secondaryAccent.copy(alpha = 0.65f))
+                        ),
+                        shape = RoundedCornerShape(14.dp)
+                    ),
+                color = themeColors.surfaceDark.copy(alpha = 0.98f),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    suggestions.forEachIndexed { idx, suggestion ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onSelectSuggestion(suggestion) }
+                                .padding(horizontal = 14.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Search,
+                                contentDescription = null,
+                                tint = themeColors.secondaryAccent,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = suggestion,
+                                fontSize = 13.sp,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(
+                                imageVector = Icons.Default.NorthWest,
+                                contentDescription = "Use suggestion",
+                                tint = themeColors.metallicMuted,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                        if (idx < suggestions.lastIndex) {
+                            HorizontalDivider(
+                                color = themeColors.surfaceVariantDark.copy(alpha = 0.65f),
+                                thickness = 0.6.dp
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -742,9 +1395,11 @@ private fun SearchTabContent(
                     OnlineTrackRowItem(
                         track = track,
                         isSaved = isSaved,
+                        isDownloading = activeDownloadVideoId == track.videoId,
                         onPlay = { onPlayTrack(track) },
                         onToggleSave = { onToggleSave(track) },
                         onAddToPlaylist = { onAddToPlaylist(track) },
+                        onDownload = { onDownloadTrack(track) },
                         themeColors = themeColors
                     )
                 }
@@ -756,9 +1411,11 @@ private fun SearchTabContent(
 @Composable
 private fun SavedTabContent(
     savedTracks: List<OnlineTrack>,
+    activeDownloadVideoId: String?,
     onPlayTrack: (OnlineTrack) -> Unit,
     onRemoveSave: (OnlineTrack) -> Unit,
     onAddToPlaylist: (OnlineTrack) -> Unit,
+    onDownloadTrack: (OnlineTrack) -> Unit,
     themeColors: com.lunaria.musicplayer.ui.theme.ThemeColors
 ) {
     if (savedTracks.isEmpty()) {
@@ -802,9 +1459,11 @@ private fun SavedTabContent(
                 OnlineTrackRowItem(
                     track = track,
                     isSaved = true,
+                    isDownloading = activeDownloadVideoId == track.videoId,
                     onPlay = { onPlayTrack(track) },
                     onToggleSave = { onRemoveSave(track) },
                     onAddToPlaylist = { onAddToPlaylist(track) },
+                    onDownload = { onDownloadTrack(track) },
                     themeColors = themeColors
                 )
             }
@@ -1075,9 +1734,11 @@ private fun PlaylistsTabContent(
 private fun OnlineTrackRowItem(
     track: OnlineTrack,
     isSaved: Boolean,
+    isDownloading: Boolean = false,
     onPlay: () -> Unit,
     onToggleSave: () -> Unit,
     onAddToPlaylist: () -> Unit,
+    onDownload: () -> Unit,
     themeColors: com.lunaria.musicplayer.ui.theme.ThemeColors
 ) {
     Surface(
@@ -1102,7 +1763,7 @@ private fun OnlineTrackRowItem(
             // Video Thumbnail
             Box(
                 modifier = Modifier
-                    .size(width = 80.dp, height = 50.dp)
+                    .size(width = 76.dp, height = 48.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(Color.Black)
             ) {
@@ -1147,8 +1808,29 @@ private fun OnlineTrackRowItem(
                 )
             }
 
-            // Actions: Bookmark Save toggle & Add to playlist (+)
+            // Actions: Download MP3, Bookmark Save toggle & Add to playlist (+)
             Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = onDownload,
+                    enabled = !isDownloading,
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    if (isDownloading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            color = themeColors.secondaryAccent,
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Default.Download,
+                            contentDescription = "Download MP3",
+                            tint = themeColors.secondaryAccent.copy(alpha = 0.85f),
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                }
+
                 IconButton(
                     onClick = onToggleSave,
                     modifier = Modifier.size(32.dp)
@@ -1157,7 +1839,7 @@ private fun OnlineTrackRowItem(
                         imageVector = if (isSaved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
                         contentDescription = if (isSaved) "Unsave" else "Save",
                         tint = if (isSaved) themeColors.secondaryAccent else themeColors.metallicMuted,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(19.dp)
                     )
                 }
 
@@ -1169,7 +1851,7 @@ private fun OnlineTrackRowItem(
                         imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
                         contentDescription = "Add to playlist",
                         tint = themeColors.metallicMuted,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(19.dp)
                     )
                 }
             }

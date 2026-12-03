@@ -1,0 +1,2905 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lunaria v2.5 — Midnight & Neon Android Music Player</title>
+  <style>
+    :root {
+      --bg-dark: #080A15;
+      --bg-deep: #03050B;
+      --surface-dark: #0F1424;
+      --surface-variant: #161E36;
+      --primary-glow: #A855F7;
+      --primary-deep: #7A14F3;
+      --secondary-accent: #00E5FF;
+      --neon-pink: #FF2A85;
+      --text-main: #E6EEFF;
+      --text-metallic: #C2D1F0;
+      --text-muted: #8899B7;
+      --border-glow: rgba(168, 85, 247, 0.28);
+      --border-cyan: rgba(0, 229, 255, 0.35);
+      --glass-bg: rgba(15, 20, 36, 0.68);
+      --radius-lg: 22px;
+      --radius-md: 16px;
+      --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      --font-mono: ui-monospace, "Cascadia Code", "Fira Code", Consolas, monospace;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      background-color: var(--bg-dark);
+      color: var(--text-main);
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      background:
+        radial-gradient(circle at 15% 12%, rgba(168, 85, 247, 0.14), transparent 42%),
+        radial-gradient(circle at 85% 22%, rgba(0, 229, 255, 0.11), transparent 44%),
+        radial-gradient(circle at 50% 85%, rgba(255, 42, 133, 0.08), transparent 48%),
+        var(--bg-dark);
+      min-height: 100vh;
+      overflow-x: hidden;
+      line-height: 1.6;
+    }
+
+    #starfield-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 0;
+      pointer-events: none;
+    }
+
+    .page-shell {
+      position: relative;
+      z-index: 1;
+      max-width: 1220px;
+      margin: 0 auto;
+      padding: 24px 24px 56px;
+    }
+
+    /* Top Nav / Portfolio Back Link */
+    .top-nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 36px;
+      flex-wrap: wrap;
+    }
+
+    .back-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 9px 16px;
+      border-radius: 999px;
+      background: rgba(15, 20, 36, 0.72);
+      border: 1px solid rgba(194, 209, 240, 0.16);
+      color: var(--text-metallic);
+      text-decoration: none;
+      font-size: 0.88rem;
+      font-weight: 600;
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      transition: border-color 0.25s ease, color 0.25s ease, transform 0.25s ease, box-shadow 0.25s ease;
+    }
+
+    .back-link:hover {
+      color: #fff;
+      border-color: var(--secondary-accent);
+      box-shadow: 0 0 18px rgba(0, 229, 255, 0.2);
+      transform: translateX(-2px);
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+    }
+
+    .nav-links a {
+      color: var(--text-muted);
+      text-decoration: none;
+      font-size: 0.9rem;
+      font-weight: 500;
+      transition: color 0.2s ease;
+    }
+
+    .nav-links a:hover {
+      color: var(--secondary-accent);
+    }
+
+    /* Glassmorphic Card Base */
+    .glass-card {
+      background: var(--glass-bg);
+      border: 1px solid var(--border-glow);
+      border-radius: var(--radius-lg);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      box-shadow: 0 16px 40px rgba(3, 5, 11, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+      transition: border-color 0.28s ease, transform 0.28s ease, box-shadow 0.28s ease;
+    }
+
+    .glass-card:hover {
+      border-color: rgba(0, 229, 255, 0.45);
+      box-shadow: 0 20px 46px rgba(3, 5, 11, 0.7), 0 0 26px rgba(168, 85, 247, 0.14);
+    }
+
+    /* Hero Section */
+    .hero-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+      gap: 48px;
+      align-items: center;
+      padding: 12px 0 64px;
+    }
+
+    .brand-lockup {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      margin-bottom: 20px;
+    }
+
+    .brand-logo-wrap {
+      width: 68px;
+      height: 68px;
+      border-radius: 18px;
+      padding: 3px;
+      background: linear-gradient(135deg, var(--primary-glow), var(--secondary-accent));
+      box-shadow: 0 0 28px rgba(168, 85, 247, 0.38), 0 0 18px rgba(0, 229, 255, 0.25);
+      flex-shrink: 0;
+    }
+
+    .brand-logo-inner {
+      width: 100%;
+      height: 100%;
+      border-radius: 15px;
+      background: var(--bg-deep);
+      display: grid;
+      place-items: center;
+      overflow: hidden;
+    }
+
+    .brand-logo-inner img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .version-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: rgba(168, 85, 247, 0.14);
+      border: 1px solid rgba(0, 229, 255, 0.35);
+      color: var(--secondary-accent);
+      font-size: 0.78rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    .pulse-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--secondary-accent);
+      box-shadow: 0 0 10px var(--secondary-accent);
+      animation: pulseGlow 2s ease-in-out infinite;
+    }
+
+    @keyframes pulseGlow {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.8); }
+    }
+
+    .hero-title {
+      font-size: clamp(2.8rem, 5.5vw, 4.4rem);
+      font-weight: 800;
+      letter-spacing: -0.025em;
+      line-height: 1.05;
+      margin-bottom: 16px;
+      background: linear-gradient(125deg, #FFFFFF 15%, var(--secondary-accent) 55%, var(--primary-glow) 95%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    .hero-subtitle {
+      font-size: 1.12rem;
+      color: var(--text-metallic);
+      max-width: 560px;
+      margin-bottom: 28px;
+    }
+
+    .hero-subtitle strong {
+      color: #fff;
+      font-weight: 600;
+    }
+
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      margin-bottom: 30px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 13px 24px;
+      border-radius: 14px;
+      font-size: 0.95rem;
+      font-weight: 700;
+      text-decoration: none;
+      cursor: pointer;
+      border: 1px solid transparent;
+      transition: transform 0.2s ease, box-shadow 0.25s ease, background 0.25s ease, border-color 0.25s ease;
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, var(--primary-glow), var(--secondary-accent));
+      color: #060913;
+      box-shadow: 0 10px 28px rgba(168, 85, 247, 0.35), 0 0 20px rgba(0, 229, 255, 0.25);
+    }
+
+    .btn-primary:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 14px 34px rgba(168, 85, 247, 0.5), 0 0 26px rgba(0, 229, 255, 0.4);
+    }
+
+    .btn-secondary {
+      background: rgba(15, 20, 36, 0.85);
+      color: var(--text-main);
+      border-color: rgba(0, 229, 255, 0.38);
+      backdrop-filter: blur(12px);
+    }
+
+    .btn-secondary:hover {
+      transform: translateY(-2px);
+      border-color: var(--secondary-accent);
+      box-shadow: 0 0 24px rgba(0, 229, 255, 0.25);
+    }
+
+    .hero-highlights {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+      max-width: 540px;
+    }
+
+    .mini-stat {
+      padding: 12px 14px;
+      border-radius: 14px;
+      background: rgba(15, 20, 36, 0.62);
+      border: 1px solid rgba(168, 85, 247, 0.2);
+    }
+
+    .mini-stat-val {
+      font-size: 1.05rem;
+      font-weight: 800;
+      color: var(--secondary-accent);
+      display: block;
+    }
+
+    .mini-stat-lbl {
+      font-size: 0.74rem;
+      color: var(--text-muted);
+      letter-spacing: 0.02em;
+    }
+
+    /* Interactive Phone Mockup Column */
+    .phone-stage {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .phone-frame {
+      position: relative;
+      width: 344px;
+      max-width: 100%;
+      height: 676px;
+      border-radius: 42px;
+      padding: 11px;
+      background: linear-gradient(155deg, #252d4d 0%, #0d1222 45%, #1d1538 100%);
+      box-shadow:
+        0 28px 70px rgba(0, 0, 0, 0.78),
+        0 0 42px rgba(168, 85, 247, 0.22),
+        inset 0 1px 2px rgba(255, 255, 255, 0.18);
+      transition: box-shadow 0.4s ease, transform 0.4s ease;
+    }
+
+    .phone-frame.demo-highlight {
+      box-shadow:
+        0 28px 70px rgba(0, 0, 0, 0.8),
+        0 0 60px rgba(0, 229, 255, 0.55),
+        0 0 90px rgba(168, 85, 247, 0.45);
+      transform: scale(1.015);
+    }
+
+    .phone-screen {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      border-radius: 32px;
+      background: var(--bg-dark);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      border: 1px solid rgba(168, 85, 247, 0.24);
+    }
+
+    #phone-cosmic-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .phone-statusbar {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 11px 20px 6px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      color: var(--text-metallic);
+    }
+
+    .phone-camera-notch {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: #03040a;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: inset 0 0 4px rgba(0, 229, 255, 0.35);
+    }
+
+    .phone-app-header {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 16px 8px;
+    }
+
+    .phone-header-btn {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      border: 1px solid rgba(168, 85, 247, 0.35);
+      background: rgba(15, 20, 36, 0.85);
+      color: var(--secondary-accent);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      font-size: 0.85rem;
+      transition: background 0.2s ease, border-color 0.2s ease;
+    }
+
+    .phone-header-btn:hover {
+      background: rgba(168, 85, 247, 0.22);
+      border-color: var(--secondary-accent);
+    }
+
+    .phone-header-title {
+      font-size: 0.68rem;
+      font-weight: 800;
+      letter-spacing: 0.16em;
+      color: var(--text-metallic);
+      text-transform: uppercase;
+    }
+
+    /* Phone Mode Views */
+    .phone-body {
+      position: relative;
+      z-index: 2;
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      padding: 4px 16px 8px;
+    }
+
+    .phone-pane {
+      display: none;
+      flex-direction: column;
+      height: 100%;
+      min-height: 0;
+    }
+
+    .phone-pane.active {
+      display: flex;
+      animation: fadePane 0.26s ease;
+    }
+
+    @keyframes fadePane {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Now Playing Standard View vs Disc+Lyrics View */
+    .np-subview {
+      display: none;
+      flex-direction: column;
+      height: 100%;
+      min-height: 0;
+    }
+
+    .np-subview.active {
+      display: flex;
+      animation: scaleFadeIn 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    @keyframes scaleFadeIn {
+      from { opacity: 0; transform: scale(0.95); }
+      to { opacity: 1; transform: scale(1); }
+    }
+
+    .album-art-box {
+      position: relative;
+      width: 214px;
+      height: 214px;
+      margin: 4px auto 8px;
+      border-radius: 22px;
+      padding: 2px;
+      background: linear-gradient(135deg, var(--primary-glow), var(--secondary-accent));
+      box-shadow: 0 14px 36px rgba(168, 85, 247, 0.34);
+      cursor: pointer;
+      transition: transform 0.25s ease, box-shadow 0.25s ease;
+      flex-shrink: 0;
+    }
+
+    .album-art-box:hover {
+      transform: scale(1.025);
+      box-shadow: 0 16px 40px rgba(0, 229, 255, 0.36);
+    }
+
+    .album-art-inner {
+      width: 100%;
+      height: 100%;
+      border-radius: 20px;
+      overflow: hidden;
+      position: relative;
+      background: #0b1020;
+    }
+
+    .album-tap-hint {
+      position: absolute;
+      bottom: 8px;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: rgba(8, 10, 21, 0.78);
+      border: 1px solid rgba(0, 229, 255, 0.45);
+      color: var(--secondary-accent);
+      font-size: 0.62rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      white-space: nowrap;
+      pointer-events: none;
+    }
+
+    /* Bounded Layered Visualizer + Info + Icons Container */
+    .np-layered-region {
+      position: relative;
+      flex: 1;
+      min-height: 146px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-evenly;
+      padding: 4px 0 6px;
+    }
+
+    #phone-visualizer-canvas {
+      position: absolute;
+      inset: 6px 0 0 0;
+      width: 100%;
+      height: calc(100% - 6px);
+      z-index: 0;
+      pointer-events: none;
+    }
+
+    .np-foreground-info {
+      position: relative;
+      z-index: 1;
+      text-align: center;
+      padding: 0 4px;
+    }
+
+    .np-track-title {
+      font-size: 1.06rem;
+      font-weight: 800;
+      color: #fff;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      text-shadow: 0 2px 12px rgba(0, 0, 0, 0.95), 0 0 4px rgba(0, 0, 0, 0.9);
+    }
+
+    .np-track-artist {
+      font-size: 0.74rem;
+      font-weight: 500;
+      color: var(--text-metallic);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      text-shadow: 0 2px 10px rgba(0, 0, 0, 0.95);
+    }
+
+    .np-utility-row {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 10px;
+    }
+
+    .np-util-btn {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: rgba(8, 10, 21, 0.62);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      color: var(--text-metallic);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      font-size: 0.82rem;
+      transition: color 0.2s ease, border-color 0.2s ease, transform 0.15s ease;
+    }
+
+    .np-util-btn:hover {
+      transform: scale(1.08);
+      border-color: rgba(0, 229, 255, 0.45);
+    }
+
+    .np-util-btn.lit {
+      color: var(--secondary-accent);
+      border-color: rgba(0, 229, 255, 0.45);
+    }
+
+    /* Seekbar & Format row */
+    .np-seek-wrap {
+      padding: 4px 2px 6px;
+    }
+
+    .phone-range {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 4px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, var(--secondary-accent) var(--pct, 32%), rgba(168, 85, 247, 0.25) var(--pct, 32%));
+      outline: none;
+      cursor: pointer;
+    }
+
+    .phone-range::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      background: var(--secondary-accent);
+      box-shadow: 0 0 10px var(--secondary-accent);
+      cursor: pointer;
+    }
+
+    .phone-range::-moz-range-thumb {
+      width: 13px;
+      height: 13px;
+      border: none;
+      border-radius: 50%;
+      background: var(--secondary-accent);
+      box-shadow: 0 0 10px var(--secondary-accent);
+      cursor: pointer;
+    }
+
+    .np-time-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.64rem;
+      margin-top: 4px;
+      color: var(--text-muted);
+    }
+
+    .np-time-current {
+      color: var(--secondary-accent);
+      font-weight: 700;
+    }
+
+    /* Main Playback Controls */
+    .np-controls {
+      display: flex;
+      align-items: center;
+      justify-content: space-evenly;
+      padding: 2px 4px 6px;
+    }
+
+    .ctrl-btn {
+      background: none;
+      border: none;
+      color: var(--text-metallic);
+      cursor: pointer;
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      font-size: 1rem;
+      transition: color 0.2s ease, transform 0.15s ease;
+    }
+
+    .ctrl-btn:hover {
+      color: var(--secondary-accent);
+      transform: scale(1.1);
+    }
+
+    .play-fab {
+      width: 54px;
+      height: 54px;
+      border-radius: 50%;
+      border: none;
+      background: linear-gradient(135deg, var(--primary-glow), var(--secondary-accent));
+      color: #fff;
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+      box-shadow: 0 0 22px rgba(168, 85, 247, 0.55), 0 0 14px rgba(0, 229, 255, 0.35);
+      transition: transform 0.18s ease, box-shadow 0.2s ease;
+    }
+
+    .play-fab:hover {
+      transform: scale(1.06);
+      box-shadow: 0 0 28px rgba(0, 229, 255, 0.65);
+    }
+
+    .play-fab.compact {
+      width: 42px;
+      height: 42px;
+    }
+
+    /* Spinning Vinyl Disc & Transparent Lyrics Subview */
+    .vinyl-stage {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      flex-shrink: 0;
+      padding-top: 2px;
+    }
+
+    .vinyl-disc-btn {
+      position: relative;
+      width: 146px;
+      height: 146px;
+      border-radius: 50%;
+      border: none;
+      padding: 0;
+      background: transparent;
+      cursor: pointer;
+      box-shadow: 0 0 26px rgba(168, 85, 247, 0.4), 0 0 14px rgba(0, 229, 255, 0.22);
+      transition: transform 0.2s ease;
+    }
+
+    .vinyl-disc-btn:hover {
+      transform: scale(1.03);
+    }
+
+    .vinyl-rotor {
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      position: relative;
+      display: grid;
+      place-items: center;
+      background:
+        repeating-radial-gradient(circle at center,
+          rgba(255, 255, 255, 0.06) 0px,
+          rgba(255, 255, 255, 0.06) 1px,
+          #090c17 2px,
+          #090c17 5px),
+        #0b0f1e;
+      border: 2.5px solid transparent;
+      background-clip: padding-box;
+    }
+
+    .vinyl-rotor::before {
+      content: "";
+      position: absolute;
+      inset: -3px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--primary-glow), var(--secondary-accent), var(--primary-glow));
+      z-index: -1;
+    }
+
+    .vinyl-rotor::after {
+      content: "";
+      position: absolute;
+      inset: 2px;
+      border-radius: 50%;
+      background: conic-gradient(transparent 0deg, rgba(255, 255, 255, 0.14) 28deg, transparent 65deg, transparent 180deg, rgba(0, 229, 255, 0.14) 210deg, transparent 250deg);
+      pointer-events: none;
+    }
+
+    .vinyl-center-art {
+      width: 68%;
+      height: 68%;
+      border-radius: 50%;
+      overflow: hidden;
+      border: 1.5px solid rgba(0, 229, 255, 0.55);
+      position: relative;
+      z-index: 2;
+    }
+
+    .vinyl-spindle {
+      position: absolute;
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: var(--bg-dark);
+      border: 1.5px solid rgba(194, 209, 240, 0.65);
+      z-index: 3;
+    }
+
+    .lyrics-meta-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      margin-top: 8px;
+      width: 100%;
+    }
+
+    .lyrics-scroll-area {
+      flex: 1;
+      min-height: 0;
+      margin: 6px 0;
+      overflow-y: auto;
+      padding: 28px 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      scrollbar-width: none;
+      -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 18%, #000 82%, transparent 100%);
+      mask-image: linear-gradient(to bottom, transparent 0%, #000 18%, #000 82%, transparent 100%);
+    }
+
+    .lyrics-scroll-area::-webkit-scrollbar {
+      display: none;
+    }
+
+    .lyric-line {
+      text-align: center;
+      font-size: 0.82rem;
+      font-weight: 500;
+      color: rgba(194, 209, 240, 0.4);
+      padding: 4px 8px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: color 0.25s ease, transform 0.25s ease, text-shadow 0.25s ease, font-size 0.2s ease;
+    }
+
+    .lyric-line:hover {
+      color: rgba(255, 255, 255, 0.78);
+    }
+
+    .lyric-line.active {
+      color: var(--secondary-accent);
+      font-size: 0.96rem;
+      font-weight: 800;
+      text-shadow: 0 0 14px rgba(0, 229, 255, 0.72);
+    }
+
+    /* 8-Band EQ Pane inside Phone */
+    .eq-pane-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 4px 2px 8px;
+    }
+
+    .eq-preset-select {
+      background: rgba(15, 20, 36, 0.9);
+      color: var(--secondary-accent);
+      border: 1px solid rgba(0, 229, 255, 0.4);
+      border-radius: 10px;
+      padding: 5px 10px;
+      font-size: 0.74rem;
+      font-weight: 700;
+      outline: none;
+      cursor: pointer;
+    }
+
+    .eq-power-btn {
+      padding: 5px 11px;
+      border-radius: 999px;
+      border: 1px solid rgba(168, 85, 247, 0.45);
+      background: rgba(168, 85, 247, 0.18);
+      color: var(--text-muted);
+      font-size: 0.7rem;
+      font-weight: 800;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .eq-power-btn.on {
+      background: linear-gradient(135deg, rgba(168, 85, 247, 0.35), rgba(0, 229, 255, 0.25));
+      border-color: var(--secondary-accent);
+      color: #fff;
+      box-shadow: 0 0 12px rgba(0, 229, 255, 0.28);
+    }
+
+    .eq-preamp-card {
+      background: rgba(15, 20, 36, 0.85);
+      border: 1px solid rgba(0, 229, 255, 0.28);
+      border-radius: 14px;
+      padding: 9px 12px;
+      margin-bottom: 10px;
+    }
+
+    .eq-preamp-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.7rem;
+      margin-bottom: 6px;
+    }
+
+    .eq-preamp-title {
+      color: var(--text-metallic);
+      font-weight: 700;
+      letter-spacing: 0.04em;
+    }
+
+    .eq-preamp-val {
+      font-family: var(--font-mono);
+      color: var(--secondary-accent);
+      font-weight: 700;
+    }
+
+    .eq-headroom-bar {
+      width: 100%;
+      height: 6px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.08);
+      overflow: hidden;
+    }
+
+    .eq-headroom-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, var(--secondary-accent), var(--primary-glow));
+      transition: width 0.2s ease;
+    }
+
+    .eq-sliders-grid {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: repeat(8, 1fr);
+      gap: 4px;
+      align-items: center;
+      padding: 6px 2px;
+      background: rgba(15, 20, 36, 0.55);
+      border: 1px solid rgba(168, 85, 247, 0.2);
+      border-radius: 16px;
+    }
+
+    .eq-band-col {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      height: 100%;
+      padding: 6px 0;
+    }
+
+    .eq-db-readout {
+      font-family: var(--font-mono);
+      font-size: 0.58rem;
+      color: var(--secondary-accent);
+      font-weight: 700;
+    }
+
+    .eq-slider-slot {
+      position: relative;
+      width: 24px;
+      height: 185px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .eq-vslider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 175px;
+      height: 5px;
+      transform: rotate(-90deg);
+      border-radius: 999px;
+      background: rgba(194, 209, 240, 0.16);
+      outline: none;
+      cursor: ns-resize;
+    }
+
+    .eq-vslider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--primary-glow), var(--secondary-accent));
+      border: 1.5px solid #fff;
+      box-shadow: 0 0 10px rgba(0, 229, 255, 0.65);
+    }
+
+    .eq-vslider::-moz-range-thumb {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--primary-glow), var(--secondary-accent));
+      border: 1.5px solid #fff;
+      box-shadow: 0 0 10px rgba(0, 229, 255, 0.65);
+    }
+
+    .eq-freq-label {
+      font-size: 0.58rem;
+      color: var(--text-muted);
+      font-weight: 700;
+    }
+
+    .eq-note {
+      font-size: 0.65rem;
+      color: var(--text-muted);
+      text-align: center;
+      padding-top: 8px;
+    }
+
+    /* Online Play Pane inside Phone */
+    .online-search-box {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 10px;
+      border-radius: 12px;
+      background: rgba(15, 20, 36, 0.9);
+      border: 1px solid rgba(0, 229, 255, 0.32);
+      margin-bottom: 8px;
+    }
+
+    .online-search-input {
+      flex: 1;
+      background: transparent;
+      border: none;
+      color: #fff;
+      font-size: 0.78rem;
+      outline: none;
+    }
+
+    .online-subtabs {
+      display: flex;
+      gap: 6px;
+      margin-bottom: 8px;
+    }
+
+    .online-chip {
+      flex: 1;
+      padding: 5px 8px;
+      border-radius: 9px;
+      border: 1px solid rgba(168, 85, 247, 0.25);
+      background: rgba(15, 20, 36, 0.7);
+      color: var(--text-muted);
+      font-size: 0.68rem;
+      font-weight: 700;
+      text-align: center;
+      cursor: pointer;
+    }
+
+    .online-chip.active {
+      border-color: var(--secondary-accent);
+      background: rgba(0, 229, 255, 0.14);
+      color: var(--secondary-accent);
+    }
+
+    .online-list {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      scrollbar-width: none;
+    }
+
+    .online-list::-webkit-scrollbar {
+      display: none;
+    }
+
+    .online-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 10px;
+      border-radius: 13px;
+      background: rgba(15, 20, 36, 0.78);
+      border: 1px solid rgba(168, 85, 247, 0.2);
+      cursor: pointer;
+      transition: border-color 0.2s ease, background 0.2s ease;
+    }
+
+    .online-row:hover {
+      border-color: var(--secondary-accent);
+      background: rgba(22, 30, 54, 0.85);
+    }
+
+    .online-thumb {
+      width: 40px;
+      height: 40px;
+      border-radius: 9px;
+      flex-shrink: 0;
+      display: grid;
+      place-items: center;
+      font-size: 0.9rem;
+      font-weight: 800;
+      color: #fff;
+    }
+
+    .online-meta {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .online-title {
+      font-size: 0.76rem;
+      font-weight: 700;
+      color: #fff;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .online-sub {
+      font-size: 0.65rem;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .online-save-btn {
+      background: none;
+      border: none;
+      color: var(--text-muted);
+      cursor: pointer;
+      font-size: 0.9rem;
+      padding: 4px;
+    }
+
+    .online-save-btn.saved {
+      color: var(--secondary-accent);
+    }
+
+    /* Phone Bottom Mode Tabs */
+    .phone-bottom-nav {
+      position: relative;
+      z-index: 2;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4px;
+      padding: 6px 10px 10px;
+      background: rgba(8, 10, 21, 0.92);
+      border-top: 1px solid rgba(168, 85, 247, 0.24);
+    }
+
+    .phone-tab-btn {
+      padding: 6px 4px;
+      border-radius: 10px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 0.66rem;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+      transition: all 0.2s ease;
+    }
+
+    .phone-tab-btn.active {
+      color: var(--secondary-accent);
+      background: rgba(0, 229, 255, 0.1);
+      border-color: rgba(0, 229, 255, 0.28);
+    }
+
+    /* Visualizer Style Switcher Pills below phone */
+    .vis-style-pills {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+      max-width: 420px;
+    }
+
+    .vis-pill {
+      padding: 7px 13px;
+      border-radius: 999px;
+      border: 1px solid rgba(168, 85, 247, 0.3);
+      background: rgba(15, 20, 36, 0.8);
+      color: var(--text-metallic);
+      font-size: 0.78rem;
+      font-weight: 700;
+      cursor: pointer;
+      backdrop-filter: blur(10px);
+      transition: all 0.22s ease;
+    }
+
+    .vis-pill:hover {
+      border-color: var(--secondary-accent);
+      color: #fff;
+    }
+
+    .vis-pill.active {
+      background: linear-gradient(135deg, rgba(168, 85, 247, 0.3), rgba(0, 229, 255, 0.22));
+      border-color: var(--secondary-accent);
+      color: var(--secondary-accent);
+      box-shadow: 0 0 18px rgba(0, 229, 255, 0.24);
+    }
+
+    /* Sections */
+    .section {
+      padding: 44px 0;
+    }
+
+    .section-head {
+      margin-bottom: 28px;
+    }
+
+    .section-eyebrow {
+      font-size: 0.78rem;
+      font-weight: 800;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--secondary-accent);
+      margin-bottom: 6px;
+    }
+
+    .section-title {
+      font-size: clamp(1.7rem, 3vw, 2.3rem);
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      color: #fff;
+      margin-bottom: 8px;
+    }
+
+    .section-desc {
+      color: var(--text-muted);
+      max-width: 640px;
+      font-size: 0.98rem;
+    }
+
+    /* Core Features Bento Grid */
+    .bento-grid {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 18px;
+    }
+
+    .bento-card {
+      padding: 24px;
+      grid-column: span 2;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .bento-card.wide {
+      grid-column: span 3;
+    }
+
+    .bento-icon {
+      width: 44px;
+      height: 44px;
+      border-radius: 13px;
+      display: grid;
+      place-items: center;
+      background: linear-gradient(135deg, rgba(168, 85, 247, 0.22), rgba(0, 229, 255, 0.16));
+      border: 1px solid rgba(0, 229, 255, 0.35);
+      color: var(--secondary-accent);
+      font-size: 1.25rem;
+    }
+
+    .bento-card h3 {
+      font-size: 1.12rem;
+      font-weight: 700;
+      color: #fff;
+    }
+
+    .bento-card p {
+      font-size: 0.9rem;
+      color: var(--text-muted);
+      line-height: 1.55;
+    }
+
+    .bento-tag-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: auto;
+      padding-top: 6px;
+    }
+
+    .tag-chip {
+      font-size: 0.72rem;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(22, 30, 54, 0.9);
+      border: 1px solid rgba(168, 85, 247, 0.26);
+      color: var(--text-metallic);
+    }
+
+    .theme-swatches {
+      display: flex;
+      gap: 8px;
+      margin-top: 4px;
+    }
+
+    .swatch-dot {
+      width: 24px;
+      height: 14px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+    }
+
+    /* Tech Stack & Architecture Pipeline */
+    .tech-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 12px;
+      margin-bottom: 26px;
+    }
+
+    .tech-badge {
+      padding: 14px 16px;
+      border-radius: var(--radius-md);
+      background: var(--glass-bg);
+      border: 1px solid rgba(168, 85, 247, 0.24);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      transition: border-color 0.22s ease, transform 0.22s ease;
+    }
+
+    .tech-badge:hover {
+      border-color: var(--secondary-accent);
+      transform: translateY(-2px);
+    }
+
+    .tech-name {
+      font-weight: 700;
+      font-size: 0.94rem;
+      color: #fff;
+    }
+
+    .tech-role {
+      font-size: 0.76rem;
+      color: var(--text-muted);
+    }
+
+    .pipeline-card {
+      padding: 26px;
+    }
+
+    .pipeline-title {
+      font-size: 0.95rem;
+      font-weight: 700;
+      color: var(--secondary-accent);
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      margin-bottom: 18px;
+    }
+
+    .pipeline-flow {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr auto 1fr auto 1fr;
+      gap: 10px;
+      align-items: center;
+    }
+
+    .pipe-node {
+      padding: 14px;
+      border-radius: 14px;
+      background: rgba(8, 10, 21, 0.75);
+      border: 1px solid rgba(0, 229, 255, 0.28);
+      text-align: center;
+    }
+
+    .pipe-node strong {
+      display: block;
+      font-size: 0.86rem;
+      color: #fff;
+      margin-bottom: 4px;
+    }
+
+    .pipe-node span {
+      display: block;
+      font-size: 0.74rem;
+      color: var(--text-muted);
+      line-height: 1.4;
+    }
+
+    .pipe-arrow {
+      font-size: 1.2rem;
+      color: var(--primary-glow);
+      font-weight: 800;
+      text-shadow: 0 0 12px rgba(168, 85, 247, 0.6);
+      text-align: center;
+    }
+
+    /* Footer */
+    .footer {
+      margin-top: 32px;
+      padding: 28px 0 8px;
+      border-top: 1px solid rgba(168, 85, 247, 0.22);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 16px;
+      color: var(--text-muted);
+      font-size: 0.88rem;
+    }
+
+    .footer a {
+      color: var(--secondary-accent);
+      text-decoration: none;
+      font-weight: 600;
+    }
+
+    .footer a:hover {
+      text-decoration: underline;
+    }
+
+    /* Scroll Reveal */
+    .reveal {
+      opacity: 0;
+      transform: translateY(20px);
+      transition: opacity 0.6s ease, transform 0.6s ease;
+    }
+
+    .reveal.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      .reveal { opacity: 1; transform: none; transition: none; }
+      .pulse-dot { animation: none; }
+    }
+
+    @media (max-width: 960px) {
+      .hero-grid {
+        grid-template-columns: 1fr;
+        gap: 40px;
+      }
+      .bento-card, .bento-card.wide {
+        grid-column: span 3;
+      }
+      .pipeline-flow {
+        grid-template-columns: 1fr;
+      }
+      .pipe-arrow {
+        transform: rotate(90deg);
+      }
+    }
+
+    @media (max-width: 640px) {
+      .bento-card, .bento-card.wide {
+        grid-column: span 6;
+      }
+      .hero-highlights {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="starfield-canvas" aria-hidden="true"></canvas>
+
+  <div class="page-shell">
+    <!-- Top Navigation -->
+    <header class="top-nav">
+      <!-- TODO: Replace href="#" with your main developer portfolio URL when linking Lunaria from your portfolio -->
+      <a href="#" class="back-link">
+        <span aria-hidden="true">&larr;</span>
+        <span>Back to Portfolio</span>
+      </a>
+      <nav class="nav-links" aria-label="Page sections">
+        <a href="#phone-demo">Interactive Demo</a>
+        <a href="#features">Features</a>
+        <a href="#architecture">Architecture</a>
+        <a href="https://github.com/DragonzEMP/Lunaria" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </nav>
+    </header>
+
+    <!-- Hero + Interactive Android Phone Demo -->
+    <main>
+      <section class="hero-grid" aria-label="Lunaria overview and interactive demo">
+        <!-- Left Column: Hero Copy -->
+        <div>
+          <div class="brand-lockup">
+            <div class="brand-logo-wrap">
+              <div class="brand-logo-inner" id="hero-logo-container">
+                <img
+                  src="Img/LOGO.png"
+                  alt="Lunaria logo"
+                  onerror="this.style.display='none'; document.getElementById('hero-logo-fallback').style.display='block';"
+                />
+                <svg id="hero-logo-fallback" style="display:none; width:46px; height:46px;" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+                  <defs>
+                    <linearGradient id="lunariaFallbackGrad" x1="8" y1="8" x2="56" y2="56" gradientUnits="userSpaceOnUse">
+                      <stop offset="0%" stop-color="#A855F7"/>
+                      <stop offset="100%" stop-color="#00E5FF"/>
+                    </linearGradient>
+                  </defs>
+                  <path d="M40 12C27.85 12 18 21.85 18 34C18 46.15 27.85 56 40 56C44.9 56 49.42 54.4 53.08 51.68C44.54 50.62 38 43.34 38 34.5C38 25.66 44.54 18.38 53.08 17.32C49.42 14.6 44.9 12 40 12Z" fill="url(#lunariaFallbackGrad)"/>
+                  <rect x="24" y="28" width="3" height="12" rx="1.5" fill="#00E5FF"/>
+                  <rect x="30" y="22" width="3" height="24" rx="1.5" fill="#FFFFFF"/>
+                  <rect x="36" y="26" width="3" height="16" rx="1.5" fill="#A855F7"/>
+                </svg>
+              </div>
+            </div>
+            <span class="version-badge">
+              <span class="pulse-dot" aria-hidden="true"></span>
+              v2.5 &bull; Android Native
+            </span>
+          </div>
+
+          <h1 class="hero-title">Lunaria</h1>
+          <p class="hero-subtitle">
+            A <strong>Poweramp-inspired offline + online Android music player</strong> engineered with
+            <strong>Kotlin</strong> &amp; <strong>Jetpack Compose</strong>. Featuring an 8-band equalizer with dynamic
+            auto-preamp headroom, 36-band logarithmic FFT visualizers, spinning vinyl synced lyrics, and keyless YouTube audio streaming.
+          </p>
+
+          <div class="hero-actions">
+            <a
+              href="https://github.com/DragonzEMP/Lunaria"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="btn btn-primary"
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z"/>
+              </svg>
+              View on GitHub
+            </a>
+            <button type="button" id="scroll-demo-btn" class="btn btn-secondary">
+              Try Interactive Demo
+            </button>
+          </div>
+
+          <div class="hero-highlights">
+            <div class="mini-stat">
+              <span class="mini-stat-val">36-Band FFT</span>
+              <span class="mini-stat-lbl">AGC 82% Headroom</span>
+            </div>
+            <div class="mini-stat">
+              <span class="mini-stat-val">8-Band EQ</span>
+              <span class="mini-stat-lbl">Auto-Preamp DSP</span>
+            </div>
+            <div class="mini-stat">
+              <span class="mini-stat-val">Local + Online</span>
+              <span class="mini-stat-lbl">Keyless Streaming</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Column: Interactive Android Phone Mockup -->
+        <div class="phone-stage" id="phone-demo">
+          <div class="phone-frame" id="phone-frame">
+            <div class="phone-screen">
+              <canvas id="phone-cosmic-canvas" aria-hidden="true"></canvas>
+
+              <!-- Android Status Bar -->
+              <div class="phone-statusbar">
+                <span>11:25</span>
+                <div class="phone-camera-notch" aria-hidden="true"></div>
+                <span>5G &bull; 98%</span>
+              </div>
+
+              <!-- App Header -->
+              <div class="phone-app-header">
+                <button type="button" class="phone-header-btn" id="phone-back-btn" title="Collapse / Back" aria-label="Collapse or back">
+                  &#8964;
+                </button>
+                <span class="phone-header-title" id="phone-header-title">NOW PLAYING</span>
+                <button type="button" class="phone-header-btn" id="phone-theme-btn" title="Cycle Neon Accent" aria-label="Cycle Neon Accent">
+                  &#8942;
+                </button>
+              </div>
+
+              <!-- Phone Body Panes -->
+              <div class="phone-body">
+                <!-- PANE 1: NOW PLAYING -->
+                <div class="phone-pane active" id="pane-now-playing">
+                  <!-- Subview A: Standard Now Playing -->
+                  <div class="np-subview active" id="np-standard-view">
+                    <div class="album-art-box" id="open-disc-btn" role="button" tabindex="0" aria-label="Open Spinning Vinyl and Synced Lyrics">
+                      <div class="album-art-inner">
+                        <canvas id="album-art-canvas" width="214" height="214" aria-label="Track Album Artwork"></canvas>
+                        <span class="album-tap-hint">Tap art for Vinyl &amp; Lyrics</span>
+                      </div>
+                    </div>
+
+                    <!-- Layered Visualizer behind Song Title & Utility Icons -->
+                    <div class="np-layered-region">
+                      <canvas id="phone-visualizer-canvas" aria-label="Live audio spectrum visualizer"></canvas>
+
+                      <div class="np-foreground-info">
+                        <div class="np-track-title" id="np-title">Celestia Aurora</div>
+                        <div class="np-track-artist" id="np-artist">Lunaria Synth Orchestra &bull; Starlight Odyssey</div>
+                      </div>
+
+                      <div class="np-utility-row">
+                        <button type="button" class="np-util-btn" id="btn-shuffle" title="Shuffle" aria-label="Shuffle">&#8645;</button>
+                        <button type="button" class="np-util-btn lit" id="btn-repeat" title="Repeat Mode" aria-label="Repeat Mode">&#8635;</button>
+                        <button type="button" class="np-util-btn" id="btn-timer" title="Sleep Timer" aria-label="Sleep Timer">&#9201;</button>
+                        <button type="button" class="np-util-btn" id="btn-bookmark" title="Save Track" aria-label="Bookmark Track">&#9734;</button>
+                        <button type="button" class="np-util-btn lit" id="btn-goto-eq" title="Open 8-Band EQ" aria-label="Open Equalizer">&#9778;</button>
+                      </div>
+                    </div>
+
+                    <!-- Seekbar & Format -->
+                    <div class="np-seek-wrap">
+                      <input type="range" min="0" max="1000" value="280" class="phone-range" id="np-seekbar" aria-label="Track progress" />
+                      <div class="np-time-row">
+                        <span class="np-time-current" id="np-time-cur">00:48</span>
+                        <span id="np-format-lbl">48 kHz &bull; 320 kbps &bull; FLAC</span>
+                        <span id="np-time-tot">03:12</span>
+                      </div>
+                    </div>
+
+                    <!-- Playback Controls -->
+                    <div class="np-controls">
+                      <button type="button" class="ctrl-btn" id="btn-prev" title="Previous Track" aria-label="Previous Track">&#9198;</button>
+                      <button type="button" class="ctrl-btn" id="btn-rew10" title="Rewind 10s" aria-label="Rewind 10 seconds">&#8634;</button>
+                      <button type="button" class="play-fab" id="btn-play-main" title="Play / Pause" aria-label="Play or Pause">
+                        <svg id="play-icon-main" width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                          <path d="M6 5h4v14H6zm8 0h4v14h-4z"/>
+                        </svg>
+                      </button>
+                      <button type="button" class="ctrl-btn" id="btn-fwd10" title="Forward 10s" aria-label="Forward 10 seconds">&#8635;</button>
+                      <button type="button" class="ctrl-btn" id="btn-next" title="Next Track" aria-label="Next Track">&#9197;</button>
+                    </div>
+                  </div>
+
+                  <!-- Subview B: Spinning Vinyl Disc & Transparent Synced Lyrics -->
+                  <div class="np-subview" id="np-disc-lyrics-view">
+                    <div class="vinyl-stage">
+                      <button type="button" class="vinyl-disc-btn" id="close-disc-btn" title="Tap disc to return to Now Playing" aria-label="Tap spinning disc to return to Now Playing">
+                        <div class="vinyl-rotor" id="vinyl-rotor">
+                          <div class="vinyl-center-art">
+                            <canvas id="disc-art-canvas" width="120" height="120" aria-hidden="true"></canvas>
+                          </div>
+                          <div class="vinyl-spindle"></div>
+                        </div>
+                      </button>
+                      <div class="lyrics-meta-row">
+                        <div style="min-width:0; text-align:center;">
+                          <div class="np-track-title" id="disc-title" style="font-size:0.92rem;">Celestia Aurora</div>
+                          <div class="np-track-artist" id="disc-artist" style="font-size:0.7rem;">Lunaria Synth Orchestra</div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="lyrics-scroll-area" id="lyrics-container" aria-label="Synced Lyrics">
+                      <!-- Rendered dynamically by JS -->
+                    </div>
+
+                    <div class="np-seek-wrap" style="padding-bottom:2px;">
+                      <input type="range" min="0" max="1000" value="280" class="phone-range" id="disc-seekbar" aria-label="Lyrics view progress" />
+                      <div class="np-time-row">
+                        <span class="np-time-current" id="disc-time-cur">00:48</span>
+                        <span style="font-size:0.6rem;">Tap any lyric line to seek</span>
+                        <span id="disc-time-tot">03:12</span>
+                      </div>
+                    </div>
+
+                    <div class="np-controls" style="padding-bottom:2px;">
+                      <button type="button" class="ctrl-btn" id="disc-prev" aria-label="Previous">&#9198;</button>
+                      <button type="button" class="play-fab compact" id="disc-play-btn" aria-label="Play or Pause">
+                        <svg id="play-icon-disc" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                          <path d="M6 5h4v14H6zm8 0h4v14h-4z"/>
+                        </svg>
+                      </button>
+                      <button type="button" class="ctrl-btn" id="disc-next" aria-label="Next">&#9197;</button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- PANE 2: 8-BAND EQUALIZER -->
+                <div class="phone-pane" id="pane-eq">
+                  <div class="eq-pane-top">
+                    <select class="eq-preset-select" id="eq-preset-select" aria-label="Equalizer Preset">
+                      <option value="Electronic">Preset: Electronic</option>
+                      <option value="Flat">Preset: Flat</option>
+                      <option value="Rock">Preset: Rock</option>
+                      <option value="Bass Boost">Preset: Bass Boost</option>
+                      <option value="Vocal Boost">Preset: Vocal Boost</option>
+                      <option value="Custom">Preset: Custom</option>
+                    </select>
+                    <button type="button" class="eq-power-btn on" id="eq-power-btn">EQ ON</button>
+                  </div>
+
+                  <div class="eq-preamp-card">
+                    <div class="eq-preamp-row">
+                      <span class="eq-preamp-title">AUTO-PREAMP SAFEGUARD</span>
+                      <span class="eq-preamp-val" id="eq-preamp-readout">+0.5 dB | -5.5 dB</span>
+                    </div>
+                    <div class="eq-headroom-bar">
+                      <div class="eq-headroom-fill" id="eq-headroom-fill" style="width: 63%;"></div>
+                    </div>
+                  </div>
+
+                  <div class="eq-sliders-grid" id="eq-sliders-grid">
+                    <!-- 8 interactive sliders rendered by JS -->
+                  </div>
+
+                  <div class="eq-note" id="eq-master-vol-note">
+                    Logarithmic Hardware DSP &bull; ExoPlayer Volume: 100%
+                  </div>
+                </div>
+
+                <!-- PANE 3: ONLINE PLAY -->
+                <div class="phone-pane" id="pane-online">
+                  <div class="online-search-box">
+                    <span style="color:var(--secondary-accent);" aria-hidden="true">&#128269;</span>
+                    <input type="text" class="online-search-input" id="online-search-input" placeholder="Keyless YouTube InnerTube search..." aria-label="Search online tracks" />
+                  </div>
+
+                  <div class="online-subtabs">
+                    <button type="button" class="online-chip active" data-online-tab="search">Search</button>
+                    <button type="button" class="online-chip" data-online-tab="saved">Saved (<span id="saved-count">2</span>)</button>
+                    <button type="button" class="online-chip" data-online-tab="playlists">Playlists</button>
+                  </div>
+
+                  <div class="online-list" id="online-list">
+                    <!-- Populated dynamically by JS -->
+                  </div>
+                </div>
+              </div>
+
+              <!-- Phone Bottom Nav -->
+              <div class="phone-bottom-nav" role="tablist" aria-label="Phone preview modes">
+                <button type="button" class="phone-tab-btn active" data-pane="pane-now-playing" role="tab" aria-selected="true">
+                  <span>&#9835;</span>
+                  <span>Now Playing</span>
+                </button>
+                <button type="button" class="phone-tab-btn" data-pane="pane-eq" role="tab" aria-selected="false">
+                  <span>&#9778;</span>
+                  <span>8-Band EQ</span>
+                </button>
+                <button type="button" class="phone-tab-btn" data-pane="pane-online" role="tab" aria-selected="false">
+                  <span>&#9729;</span>
+                  <span>Online Play</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Visualizer Style Switcher Pills -->
+          <div class="vis-style-pills" role="group" aria-label="Visualizer style switcher">
+            <button type="button" class="vis-pill active" data-vis-style="led">Neon LED Spectrum</button>
+            <button type="button" class="vis-pill" data-vis-style="aurora">Liquid Aurora Wave</button>
+            <button type="button" class="vis-pill" data-vis-style="cyber">Cyber Pulse</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Core Features Bento Grid -->
+      <section class="section reveal" id="features">
+        <div class="section-head">
+          <div class="section-eyebrow">Engineering Highlights</div>
+          <h2 class="section-title">Crafted for Audiophiles &amp; Fluid Motion</h2>
+          <p class="section-desc">
+            Every layer of Lunaria balances zero-compromise DSP headroom, keyless streaming freedom, and 60fps Jetpack Compose visual choreography.
+          </p>
+        </div>
+
+        <div class="bento-grid">
+          <article class="glass-card bento-card wide">
+            <div class="bento-icon" aria-hidden="true">&#9881;</div>
+            <h3>Dual-Mode Architecture</h3>
+            <p>
+              Seamlessly switch between a high-speed offline MediaStore library (FLAC, WAV, MP3, OGG, M4A) and an
+              ad-free Online Play hub powered by keyless YouTube InnerTube search and direct audio stream extraction via NewPipeExtractor.
+            </p>
+            <div class="bento-tag-row">
+              <span class="tag-chip">MediaStore</span>
+              <span class="tag-chip">Keyless InnerTube</span>
+              <span class="tag-chip">NewPipeExtractor v0.27.1</span>
+            </div>
+          </article>
+
+          <article class="glass-card bento-card wide">
+            <div class="bento-icon" aria-hidden="true">&#9778;</div>
+            <h3>8-Band Equalizer &amp; Auto-Preamp Safeguard</h3>
+            <p>
+              A unified 8-band interface (60Hz to 16kHz) mathematically interpolated onto any Android device&apos;s hardware DSP bands,
+              paired with a real-time anti-clipping safeguard that attenuates LoudnessEnhancer preamp and ExoPlayer gain to preserve headroom.
+            </p>
+            <div class="bento-tag-row">
+              <span class="tag-chip">Logarithmic Interpolation</span>
+              <span class="tag-chip">Anti-Clipping Headroom</span>
+              <span class="tag-chip">BassBoost + Virtualizer</span>
+            </div>
+          </article>
+
+          <article class="glass-card bento-card">
+            <div class="bento-icon" aria-hidden="true">&#127926;</div>
+            <h3>36-Band Log FFT Visualizer</h3>
+            <p>
+              Captures real-time FFT spectrum data with Dynamic Auto-Gain Control, soft-knee <code>tanh</code> compression,
+              and an 82% visual ceiling across 3 switchable renderers: Neon LED Spectrum, Liquid Aurora Wave, and Cyber Pulse.
+            </p>
+            <div class="bento-tag-row">
+              <span class="tag-chip">Dynamic AGC</span>
+              <span class="tag-chip">3 Switchable Styles</span>
+            </div>
+          </article>
+
+          <article class="glass-card bento-card">
+            <div class="bento-icon" aria-hidden="true">&#128191;</div>
+            <h3>Spinning Vinyl &amp; Live Synced Lyrics</h3>
+            <p>
+              Tap album artwork to reveal a spinning vinyl disc with pause-angle freeze and transparent, glowing LRC lyrics
+              fetched via LRCLIB with smart YouTube tag cleaning and tap-to-seek timestamps.
+            </p>
+            <div class="bento-tag-row">
+              <span class="tag-chip">LRCLIB API</span>
+              <span class="tag-chip">Tap-to-Seek</span>
+            </div>
+          </article>
+
+          <article class="glass-card bento-card">
+            <div class="bento-icon" aria-hidden="true">&#128070;</div>
+            <h3>Fluid Gesture Navigation</h3>
+            <p>
+              Pinch-to-zoom dynamically scales album grids between 1 and 4 columns, vertical swipe-down dismisses Now Playing,
+              and horizontal swipes smoothly navigate back from details and Equalizer screens.
+            </p>
+            <div class="bento-tag-row">
+              <span class="tag-chip">Pinch 1&ndash;4 Grid</span>
+              <span class="tag-chip">Swipe Gestures</span>
+            </div>
+          </article>
+
+          <article class="glass-card bento-card wide">
+            <div class="bento-icon" aria-hidden="true">&#127912;</div>
+            <h3>6 Live Neon Themes</h3>
+            <p>
+              Instantly re-skin accents, glows, visualizers, and surfaces across the entire app—persisted asynchronously
+              with Jetpack DataStore Preferences across cold restarts.
+            </p>
+            <div class="theme-swatches" aria-label="6 neon theme palettes">
+              <span class="swatch-dot" title="Celestial Neon" style="background: linear-gradient(90deg, #9C47FC, #00F0FF);"></span>
+              <span class="swatch-dot" title="Cyberpunk" style="background: linear-gradient(90deg, #FF007F, #FFE600);"></span>
+              <span class="swatch-dot" title="Matrix Green" style="background: linear-gradient(90deg, #00FF66, #39FF14);"></span>
+              <span class="swatch-dot" title="Solar Flare" style="background: linear-gradient(90deg, #FF2A2A, #FFB800);"></span>
+              <span class="swatch-dot" title="Vaporwave" style="background: linear-gradient(90deg, #B967FF, #01CDFE);"></span>
+              <span class="swatch-dot" title="Aurora Mint" style="background: linear-gradient(90deg, #05D9E8, #00FFA3);"></span>
+            </div>
+          </article>
+
+          <article class="glass-card bento-card wide">
+            <div class="bento-icon" aria-hidden="true">&#9889;</div>
+            <h3>Zero-Config Keyless Design</h3>
+            <p>
+              No YouTube Data API quota walls or external backend servers required. Search, stream extraction, saved libraries,
+              cloud playlists, and synced lyrics all operate directly on-device with clean coroutine isolation.
+            </p>
+            <div class="bento-tag-row">
+              <span class="tag-chip">Coroutines IO</span>
+              <span class="tag-chip">In-Memory Caching</span>
+              <span class="tag-chip">DataStore JSON</span>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- Tech Stack & Architecture Section -->
+      <section class="section reveal" id="architecture">
+        <div class="section-head">
+          <div class="section-eyebrow">Tech Stack &amp; Audio Pipeline</div>
+          <h2 class="section-title">Modern Android Audio Architecture</h2>
+          <p class="section-desc">
+            Built cleanly around Media3 ExoPlayer session hooks, hardware audiofx DSP, and declarative Compose state flows.
+          </p>
+        </div>
+
+        <div class="tech-grid">
+          <div class="tech-badge">
+            <span class="tech-name">Kotlin</span>
+            <span class="tech-role">Coroutines &amp; StateFlow</span>
+          </div>
+          <div class="tech-badge">
+            <span class="tech-name">Jetpack Compose</span>
+            <span class="tech-role">Canvas &amp; AnimatedContent</span>
+          </div>
+          <div class="tech-badge">
+            <span class="tech-name">Media3 / ExoPlayer</span>
+            <span class="tech-role">Gapless &amp; Stream Playback</span>
+          </div>
+          <div class="tech-badge">
+            <span class="tech-name">Coil</span>
+            <span class="tech-role">Embedded &amp; Remote Art</span>
+          </div>
+          <div class="tech-badge">
+            <span class="tech-name">DataStore</span>
+            <span class="tech-role">Themes, Style &amp; Library</span>
+          </div>
+          <div class="tech-badge">
+            <span class="tech-name">OkHttp</span>
+            <span class="tech-role">InnerTube &amp; Downloader</span>
+          </div>
+          <div class="tech-badge">
+            <span class="tech-name">NewPipeExtractor</span>
+            <span class="tech-role">Direct Audio Stream URLs</span>
+          </div>
+          <div class="tech-badge">
+            <span class="tech-name">LRCLIB API</span>
+            <span class="tech-role">Synced LRC Lyrics Engine</span>
+          </div>
+        </div>
+
+        <div class="glass-card pipeline-card">
+          <div class="pipeline-title">End-to-End Audio &amp; Visualization Pipeline</div>
+          <div class="pipeline-flow">
+            <div class="pipe-node">
+              <strong>1. Media Sources</strong>
+              <span>Local MediaStore URIs or InnerTube + NewPipeExtractor streams</span>
+            </div>
+            <div class="pipe-arrow" aria-hidden="true">&rarr;</div>
+            <div class="pipe-node">
+              <strong>2. PlaybackManager</strong>
+              <span>Media3 ExoPlayer with Music AudioAttributes &amp; Session ID listener</span>
+            </div>
+            <div class="pipe-arrow" aria-hidden="true">&rarr;</div>
+            <div class="pipe-node">
+              <strong>3. Dual Audio Hooks</strong>
+              <span>AudioFxManager (8-Band EQ + Preamp) &amp; VisualizerManager (36-Band AGC FFT)</span>
+            </div>
+            <div class="pipe-arrow" aria-hidden="true">&rarr;</div>
+            <div class="pipe-node">
+              <strong>4. Compose UI Layer</strong>
+              <span>NeonVisualizer styles, Spinning Vinyl, &amp; LRCLIB tap-to-seek lyrics</span>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Footer -->
+    <footer class="footer">
+      <div>&copy; 2026 DRAGONzEMP &bull; Lunaria v2.5</div>
+      <div style="display:flex; gap:18px; align-items:center; flex-wrap:wrap;">
+        <a href="https://github.com/DragonzEMP/Lunaria" target="_blank" rel="noopener noreferrer">
+          github.com/DragonzEMP/Lunaria
+        </a>
+        <!-- TODO: Optional APK download link — uncomment and point href to your hosted Lunaria.apk release URL
+        <a href="https://github.com/DragonzEMP/Lunaria/releases" target="_blank" rel="noopener noreferrer">Download APK</a>
+        -->
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      const prefersReducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+      // =========================================================
+      // 1. COSMIC STARFIELD BACKGROUND + PHONE PARTICLES
+      // =========================================================
+      function initParticleField(canvas, count, speedScale) {
+        const ctx = canvas.getContext("2d");
+        const colors = ["#A855F7", "#00E5FF", "#C2D1F0", "#FF2A85"];
+        let particles = [];
+        let width = 0;
+        let height = 0;
+
+        function resize() {
+          const dpr = Math.min(window.devicePixelRatio || 1, 2);
+          const rect = canvas.getBoundingClientRect();
+          width = rect.width || window.innerWidth;
+          height = rect.height || window.innerHeight;
+          canvas.width = Math.max(1, Math.floor(width * dpr));
+          canvas.height = Math.max(1, Math.floor(height * dpr));
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+
+        function seed() {
+          particles = Array.from({ length: count }, () => ({
+            x: Math.random() * width,
+            y: Math.random() * height,
+            r: 0.9 + Math.random() * 1.9,
+            vx: (Math.random() - 0.5) * 0.22 * speedScale,
+            vy: (-0.12 - Math.random() * 0.32) * speedScale,
+            alpha: 0.25 + Math.random() * 0.65,
+            twinkleSpeed: 0.015 + Math.random() * 0.025,
+            phase: Math.random() * Math.PI * 2,
+            color: colors[Math.floor(Math.random() * colors.length)]
+          }));
+        }
+
+        resize();
+        seed();
+        window.addEventListener("resize", () => {
+          resize();
+          seed();
+        });
+
+        function drawFrame() {
+          ctx.clearRect(0, 0, width, height);
+          for (let i = 0; i < particles.length; i++) {
+            const p = particles[i];
+            if (!prefersReducedMotion) {
+              p.x += p.vx;
+              p.y += p.vy;
+              p.phase += p.twinkleSpeed;
+              if (p.y < -6) p.y = height + 6;
+              if (p.x < -6) p.x = width + 6;
+              if (p.x > width + 6) p.x = -6;
+            }
+            const a = p.alpha * (0.55 + 0.45 * Math.sin(p.phase));
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+            ctx.fillStyle = p.color;
+            ctx.globalAlpha = Math.max(0.08, Math.min(1, a));
+            ctx.fill();
+          }
+          ctx.globalAlpha = 1;
+          if (!prefersReducedMotion) {
+            requestAnimationFrame(drawFrame);
+          }
+        }
+        drawFrame();
+      }
+
+      initParticleField(document.getElementById("starfield-canvas"), 85, 1.0);
+      initParticleField(document.getElementById("phone-cosmic-canvas"), 34, 0.85);
+
+      // =========================================================
+      // 2. SCROLL REVEAL & SMOOTH DEMO HIGHLIGHT
+      // =========================================================
+      const revealEls = document.querySelectorAll(".reveal");
+      if ("IntersectionObserver" in window) {
+        const io = new IntersectionObserver((entries) => {
+          entries.forEach((entry) => {
+            if (entry.isIntersecting) {
+              entry.target.classList.add("visible");
+              io.unobserve(entry.target);
+            }
+          });
+        }, { threshold: 0.12 });
+        revealEls.forEach((el) => io.observe(el));
+      } else {
+        revealEls.forEach((el) => el.classList.add("visible"));
+      }
+
+      document.getElementById("scroll-demo-btn").addEventListener("click", () => {
+        const frame = document.getElementById("phone-frame");
+        frame.scrollIntoView({ behavior: prefersReducedMotion ? "auto" : "smooth", block: "center" });
+        frame.classList.add("demo-highlight");
+        setTimeout(() => frame.classList.remove("demo-highlight"), 1400);
+      });
+
+      // =========================================================
+      // 3. DEMO TRACKS, ONLINE SEARCH & SYNCED LYRICS DATA
+      // =========================================================
+      const tracks = [
+        {
+          id: "t1",
+          title: "Celestia Aurora",
+          artist: "Lunaria Synth Orchestra",
+          album: "Starlight Odyssey",
+          format: "48 kHz • 320 kbps • FLAC",
+          durationSec: 192,
+          isOnline: false,
+          pal: ["#7A14F3", "#00E5FF", "#FF2A85"],
+          lyrics: [
+            { time: 0, text: "Drifting past the edge of midnight sky" },
+            { time: 18, text: "Neon waves illuminate the dark" },
+            { time: 36, text: "Every bassline echoes through the void" },
+            { time: 52, text: "Chasing constellations made of light" },
+            { time: 72, text: "Spinning on a silver crescent moon" },
+            { time: 94, text: "Zero clipping, endless cosmic room" },
+            { time: 118, text: "Frequencies ignite in electric blue" },
+            { time: 142, text: "Until the dawn fades softly into you" }
+          ]
+        },
+        {
+          id: "t2",
+          title: "Midnight Velocity (Studio Master)",
+          artist: "Vespera Drive",
+          album: "YouTube Music",
+          format: "48 kHz • OPUS • Stream",
+          durationSec: 214,
+          isOnline: true,
+          pal: ["#FF2A85", "#A855F7", "#FFB300"],
+          lyrics: [
+            { time: 0, text: "Streetlights blur across the windshield glass" },
+            { time: 20, text: "Sub-bass rolling underneath the overpass" },
+            { time: 42, text: "Dial the resonance up into the night" },
+            { time: 66, text: "Cyber skyline burning neon bright" },
+            { time: 90, text: "Hold the tempo steady on the run" },
+            { time: 120, text: "Racing shadows till we catch the sun" }
+          ]
+        },
+        {
+          id: "t3",
+          title: "Orbital Resonance",
+          artist: "Kaelen Nova",
+          album: "Cybernetic Echoes",
+          format: "96 kHz • 24-bit • WAV",
+          durationSec: 176,
+          isOnline: true,
+          pal: ["#00E5FF", "#00FF88", "#9C47FC"],
+          lyrics: [
+            { time: 0, text: "Signals waking in the quiet dark" },
+            { time: 16, text: "Harmonic spirals glowing spark by spark" },
+            { time: 38, text: "Liquid aurora dancing on the glass" },
+            { time: 62, text: "Every fleeting beat is built to last" },
+            { time: 88, text: "Floating weightless in the soundfield glow" },
+            { time: 115, text: "Where the midnight frequencies flow" }
+          ]
+        }
+      ];
+
+      const onlineCatalog = [
+        { id: "t2", title: "Midnight Velocity (Official Audio)", channel: "Vespera Drive", duration: "03:34", grad: "linear-gradient(135deg,#FF2A85,#A855F7)", trackIdx: 1 },
+        { id: "t3", title: "Orbital Resonance [Visualizer]", channel: "Kaelen Nova", duration: "02:56", grad: "linear-gradient(135deg,#00E5FF,#00FF88)", trackIdx: 2 },
+        { id: "t1", title: "Celestia Aurora (Lyrics)", channel: "Lunaria Synth Orchestra", duration: "03:12", grad: "linear-gradient(135deg,#7A14F3,#00E5FF)", trackIdx: 0 },
+        { id: "t4", title: "Neon Horizon - Synthwave Mix", channel: "Aether Waves", duration: "04:18", grad: "linear-gradient(135deg,#FFB300,#FF2A6D)", trackIdx: 1 }
+      ];
+
+      let state = {
+        trackIndex: 0,
+        isPlaying: true,
+        currentTimeSec: 42,
+        visualizerStyle: "led", // "led" | "aurora" | "cyber"
+        discMode: false,
+        discAngle: 0,
+        shuffle: false,
+        repeat: 1,
+        savedIds: new Set(["t2", "t3"]),
+        onlineSubTab: "search",
+        eqEnabled: true,
+        eqPreset: "Electronic",
+        eqBands: [5.5, 4.5, 1.5, 0.0, 1.5, 3.0, 4.5, 5.0]
+      };
+
+      function formatTime(sec) {
+        const s = Math.max(0, Math.floor(sec));
+        const m = Math.floor(s / 60);
+        const rem = s % 60;
+        return String(m).padStart(2, "0") + ":" + String(rem).padStart(2, "0");
+      }
+
+      // Draw custom cosmic artwork into both square & disc canvases
+      function drawTrackArtwork(canvas, pal) {
+        const ctx = canvas.getContext("2d");
+        const w = canvas.width;
+        const h = canvas.height;
+        const bg = ctx.createLinearGradient(0, 0, w, h);
+        bg.addColorStop(0, "#080A15");
+        bg.addColorStop(0.5, pal[0]);
+        bg.addColorStop(1, "#0B1124");
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, w, h);
+
+        // Glowing orbital rings
+        const cx = w / 2;
+        const cy = h / 2;
+        const radGrad = ctx.createRadialGradient(cx, cy, w * 0.05, cx, cy, w * 0.45);
+        radGrad.addColorStop(0, pal[1]);
+        radGrad.addColorStop(0.45, pal[2] + "66");
+        radGrad.addColorStop(1, "transparent");
+        ctx.fillStyle = radGrad;
+        ctx.beginPath();
+        ctx.arc(cx, cy, w * 0.45, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Crescent moon emblem
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.fillStyle = "#FFFFFF";
+        ctx.shadowColor = pal[1];
+        ctx.shadowBlur = 16;
+        ctx.beginPath();
+        ctx.arc(-4, 0, w * 0.21, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalCompositeOperation = "destination-out";
+        ctx.beginPath();
+        ctx.arc(w * 0.08, -w * 0.04, w * 0.17, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // =========================================================
+      // 4. PHONE UI UPDATES & LYRICS SYNC
+      // =========================================================
+      const npTitleEl = document.getElementById("np-title");
+      const npArtistEl = document.getElementById("np-artist");
+      const npFormatEl = document.getElementById("np-format-lbl");
+      const npSeekEl = document.getElementById("np-seekbar");
+      const discSeekEl = document.getElementById("disc-seekbar");
+      const npCurEl = document.getElementById("np-time-cur");
+      const npTotEl = document.getElementById("np-time-tot");
+      const discCurEl = document.getElementById("disc-time-cur");
+      const discTotEl = document.getElementById("disc-time-tot");
+      const discTitleEl = document.getElementById("disc-title");
+      const discArtistEl = document.getElementById("disc-artist");
+      const lyricsContainer = document.getElementById("lyrics-container");
+      const bookmarkBtn = document.getElementById("btn-bookmark");
+      const albumArtCanvas = document.getElementById("album-art-canvas");
+      const discArtCanvas = document.getElementById("disc-art-canvas");
+
+      function renderTrackInfo() {
+        const t = tracks[state.trackIndex];
+        npTitleEl.textContent = t.title;
+        npArtistEl.textContent = `${t.artist} • ${t.album}`;
+        npFormatEl.textContent = t.format;
+        discTitleEl.textContent = t.title;
+        discArtistEl.textContent = t.artist;
+        npTotEl.textContent = formatTime(t.durationSec);
+        discTotEl.textContent = formatTime(t.durationSec);
+
+        const isSaved = state.savedIds.has(t.id);
+        bookmarkBtn.innerHTML = isSaved ? "&#9733;" : "&#9734;";
+        bookmarkBtn.classList.toggle("lit", isSaved);
+
+        drawTrackArtwork(albumArtCanvas, t.pal);
+        drawTrackArtwork(discArtCanvas, t.pal);
+        renderLyricsList();
+        syncTimeUI();
+      }
+
+      let lastActiveLyricIdx = -1;
+
+      function renderLyricsList() {
+        const t = tracks[state.trackIndex];
+        lyricsContainer.innerHTML = "";
+        t.lyrics.forEach((line, idx) => {
+          const div = document.createElement("div");
+          div.className = "lyric-line";
+          div.textContent = line.text;
+          div.dataset.idx = idx;
+          div.addEventListener("click", () => {
+            state.currentTimeSec = line.time;
+            syncTimeUI();
+          });
+          lyricsContainer.appendChild(div);
+        });
+        lastActiveLyricIdx = -1;
+        updateActiveLyric(true);
+      }
+
+      function updateActiveLyric(forceScroll) {
+        const t = tracks[state.trackIndex];
+        let activeIdx = -1;
+        for (let i = 0; i < t.lyrics.length; i++) {
+          if (t.lyrics[i].time <= state.currentTimeSec) {
+            activeIdx = i;
+          } else {
+            break;
+          }
+        }
+        if (activeIdx !== lastActiveLyricIdx || forceScroll) {
+          lastActiveLyricIdx = activeIdx;
+          const nodes = lyricsContainer.querySelectorAll(".lyric-line");
+          nodes.forEach((node, idx) => {
+            const isAct = idx === activeIdx;
+            node.classList.toggle("active", isAct);
+            if (isAct && state.discMode) {
+              const targetTop = node.offsetTop - lyricsContainer.clientHeight / 2 + node.clientHeight / 2;
+              lyricsContainer.scrollTo({
+                top: Math.max(0, targetTop),
+                behavior: prefersReducedMotion ? "auto" : "smooth"
+              });
+            }
+          });
+        }
+      }
+
+      function syncTimeUI() {
+        const t = tracks[state.trackIndex];
+        const frac = Math.min(1, Math.max(0, state.currentTimeSec / t.durationSec));
+        const val = Math.round(frac * 1000);
+        const pct = (frac * 100).toFixed(1) + "%";
+        npSeekEl.value = val;
+        discSeekEl.value = val;
+        npSeekEl.style.setProperty("--pct", pct);
+        discSeekEl.style.setProperty("--pct", pct);
+        const curStr = formatTime(state.currentTimeSec);
+        npCurEl.textContent = curStr;
+        discCurEl.textContent = curStr;
+        updateActiveLyric(false);
+      }
+
+      function syncPlayButtons() {
+        const pausePath = '<path d="M6 5h4v14H6zm8 0h4v14h-4z"/>';
+        const playPath = '<path d="M8 5v14l11-7z"/>';
+        document.getElementById("play-icon-main").innerHTML = state.isPlaying ? pausePath : playPath;
+        document.getElementById("play-icon-disc").innerHTML = state.isPlaying ? pausePath : playPath;
+      }
+
+      function togglePlay() {
+        state.isPlaying = !state.isPlaying;
+        syncPlayButtons();
+      }
+
+      function nextTrack() {
+        state.trackIndex = state.shuffle
+          ? Math.floor(Math.random() * tracks.length)
+          : (state.trackIndex + 1) % tracks.length;
+        state.currentTimeSec = 0;
+        renderTrackInfo();
+      }
+
+      function prevTrack() {
+        if (state.currentTimeSec > 4) {
+          state.currentTimeSec = 0;
+          syncTimeUI();
+        } else {
+          state.trackIndex = (state.trackIndex - 1 + tracks.length) % tracks.length;
+          state.currentTimeSec = 0;
+          renderTrackInfo();
+        }
+      }
+
+      document.getElementById("btn-play-main").addEventListener("click", togglePlay);
+      document.getElementById("disc-play-btn").addEventListener("click", togglePlay);
+      document.getElementById("btn-next").addEventListener("click", nextTrack);
+      document.getElementById("disc-next").addEventListener("click", nextTrack);
+      document.getElementById("btn-prev").addEventListener("click", prevTrack);
+      document.getElementById("disc-prev").addEventListener("click", prevTrack);
+      document.getElementById("btn-rew10").addEventListener("click", () => {
+        state.currentTimeSec = Math.max(0, state.currentTimeSec - 10);
+        syncTimeUI();
+      });
+      document.getElementById("btn-fwd10").addEventListener("click", () => {
+        const maxT = tracks[state.trackIndex].durationSec;
+        state.currentTimeSec = Math.min(maxT - 1, state.currentTimeSec + 10);
+        syncTimeUI();
+      });
+
+      [npSeekEl, discSeekEl].forEach((slider) => {
+        slider.addEventListener("input", (e) => {
+          const frac = Number(e.target.value) / 1000;
+          state.currentTimeSec = frac * tracks[state.trackIndex].durationSec;
+          syncTimeUI();
+        });
+      });
+
+      // Utility icons interactions
+      document.getElementById("btn-shuffle").addEventListener("click", (e) => {
+        state.shuffle = !state.shuffle;
+        e.currentTarget.classList.toggle("lit", state.shuffle);
+      });
+      document.getElementById("btn-repeat").addEventListener("click", (e) => {
+        state.repeat = (state.repeat + 1) % 3;
+        e.currentTarget.classList.toggle("lit", state.repeat > 0);
+        e.currentTarget.innerHTML = state.repeat === 2 ? "&#128258;" : "&#8635;";
+      });
+      bookmarkBtn.addEventListener("click", () => {
+        const id = tracks[state.trackIndex].id;
+        if (state.savedIds.has(id)) state.savedIds.delete(id);
+        else state.savedIds.add(id);
+        renderTrackInfo();
+        renderOnlineList();
+      });
+      document.getElementById("btn-goto-eq").addEventListener("click", () => switchPhonePane("pane-eq"));
+
+      // Standard <-> Disc+Lyrics toggle
+      function setDiscMode(enable) {
+        state.discMode = enable;
+        document.getElementById("np-standard-view").classList.toggle("active", !enable);
+        document.getElementById("np-disc-lyrics-view").classList.toggle("active", enable);
+        if (enable) updateActiveLyric(true);
+      }
+
+      const openDiscBtn = document.getElementById("open-disc-btn");
+      openDiscBtn.addEventListener("click", () => setDiscMode(true));
+      openDiscBtn.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          setDiscMode(true);
+        }
+      });
+      document.getElementById("close-disc-btn").addEventListener("click", () => setDiscMode(false));
+      document.getElementById("phone-back-btn").addEventListener("click", () => {
+        if (state.discMode) setDiscMode(false);
+        else switchPhonePane("pane-now-playing");
+      });
+
+      // Theme Accent Quick Cycler via 3-dot menu
+      const quickThemes = [
+        { p: "#A855F7", s: "#00E5FF" },
+        { p: "#FF007F", s: "#FFE600" },
+        { p: "#00FF66", s: "#39FF14" },
+        { p: "#FF2A2A", s: "#FFB800" }
+      ];
+      let themeCursor = 0;
+      document.getElementById("phone-theme-btn").addEventListener("click", () => {
+        themeCursor = (themeCursor + 1) % quickThemes.length;
+        const pal = quickThemes[themeCursor];
+        document.documentElement.style.setProperty("--primary-glow", pal.p);
+        document.documentElement.style.setProperty("--secondary-accent", pal.s);
+      });
+
+      // Phone Bottom Navigation Tabs
+      function switchPhonePane(paneId) {
+        document.querySelectorAll(".phone-pane").forEach((p) => p.classList.toggle("active", p.id === paneId));
+        document.querySelectorAll(".phone-tab-btn").forEach((btn) => {
+          const act = btn.dataset.pane === paneId;
+          btn.classList.toggle("active", act);
+          btn.setAttribute("aria-selected", act ? "true" : "false");
+        });
+        const titleMap = {
+          "pane-now-playing": "NOW PLAYING",
+          "pane-eq": "8-BAND EQUALIZER",
+          "pane-online": "ONLINE PLAY"
+        };
+        document.getElementById("phone-header-title").textContent = titleMap[paneId] || "LUNARIA";
+      }
+
+      document.querySelectorAll(".phone-tab-btn").forEach((btn) => {
+        btn.addEventListener("click", () => switchPhonePane(btn.dataset.pane));
+      });
+
+      // =========================================================
+      // 5. 8-BAND EQ + LIVE AUTO-PREAMP SAFEGUARD
+      // =========================================================
+      const eqFreqs = ["60Hz", "230Hz", "910Hz", "3kHz", "8kHz", "12kHz", "14kHz", "16kHz"];
+      const eqPresetMap = {
+        Electronic: [5.5, 4.5, 1.5, 0.0, 1.5, 3.0, 4.5, 5.0],
+        Flat: [0, 0, 0, 0, 0, 0, 0, 0],
+        Rock: [5.0, 3.5, -1.0, -0.5, 2.0, 3.5, 4.5, 4.0],
+        "Bass Boost": [7.0, 5.5, 3.5, 1.5, 0.0, -0.5, -1.0, -1.5],
+        "Vocal Boost": [-2.5, -0.5, 2.5, 5.0, 4.0, 2.5, 1.0, 0.0]
+      };
+
+      const eqGrid = document.getElementById("eq-sliders-grid");
+      const eqPresetSelect = document.getElementById("eq-preset-select");
+      const eqPowerBtn = document.getElementById("eq-power-btn");
+
+      function updateAntiClippingReadout() {
+        const readout = document.getElementById("eq-preamp-readout");
+        const fill = document.getElementById("eq-headroom-fill");
+        const volNote = document.getElementById("eq-master-vol-note");
+
+        if (!state.eqEnabled) {
+          readout.textContent = "+6.0 dB | 0.0 dB (BYPASS)";
+          fill.style.width = "100%";
+          volNote.textContent = "Equalizer Bypassed • ExoPlayer Volume: 100%";
+          return;
+        }
+
+        const maxBoost = Math.max(0, ...state.eqBands);
+        const basePreampDb = 6.0;
+        const effectivePreamp = Math.max(0, basePreampDb - maxBoost);
+        const excessBoost = Math.max(0, maxBoost - basePreampDb);
+        const masterVolPct = excessBoost > 0 ? Math.round(Math.pow(10, -excessBoost / 20) * 100) : 100;
+
+        readout.textContent = `+${effectivePreamp.toFixed(1)} dB | -${maxBoost.toFixed(1)} dB`;
+        const headroomPct = Math.max(15, Math.min(100, 100 - (maxBoost / 15) * 75));
+        fill.style.width = headroomPct.toFixed(0) + "%";
+        volNote.textContent = `Logarithmic Hardware DSP • ExoPlayer Volume: ${masterVolPct}%`;
+      }
+
+      function renderEqSliders() {
+        eqGrid.innerHTML = "";
+        eqFreqs.forEach((label, idx) => {
+          const val = state.eqBands[idx];
+          const col = document.createElement("div");
+          col.className = "eq-band-col";
+
+          const dbEl = document.createElement("span");
+          dbEl.className = "eq-db-readout";
+          dbEl.textContent = (val >= 0 ? "+" : "") + val.toFixed(1);
+
+          const slot = document.createElement("div");
+          slot.className = "eq-slider-slot";
+
+          const input = document.createElement("input");
+          input.type = "range";
+          input.min = "-15";
+          input.max = "15";
+          input.step = "0.5";
+          input.value = String(val);
+          input.className = "eq-vslider";
+          input.setAttribute("aria-label", `${label} gain`);
+
+          input.addEventListener("input", (e) => {
+            const v = parseFloat(e.target.value);
+            state.eqBands[idx] = v;
+            dbEl.textContent = (v >= 0 ? "+" : "") + v.toFixed(1);
+            state.eqPreset = "Custom";
+            eqPresetSelect.value = "Custom";
+            updateAntiClippingReadout();
+          });
+
+          const fEl = document.createElement("span");
+          fEl.className = "eq-freq-label";
+          fEl.textContent = label;
+
+          slot.appendChild(input);
+          col.appendChild(dbEl);
+          col.appendChild(slot);
+          col.appendChild(fEl);
+          eqGrid.appendChild(col);
+        });
+        updateAntiClippingReadout();
+      }
+
+      eqPresetSelect.addEventListener("change", (e) => {
+        const name = e.target.value;
+        if (eqPresetMap[name]) {
+          state.eqPreset = name;
+          state.eqBands = [...eqPresetMap[name]];
+          renderEqSliders();
+        }
+      });
+
+      eqPowerBtn.addEventListener("click", () => {
+        state.eqEnabled = !state.eqEnabled;
+        eqPowerBtn.classList.toggle("on", state.eqEnabled);
+        eqPowerBtn.textContent = state.eqEnabled ? "EQ ON" : "EQ OFF";
+        updateAntiClippingReadout();
+      });
+
+      renderEqSliders();
+
+      // =========================================================
+      // 6. ONLINE PLAY SIMULATED SEARCH / SAVED UI
+      // =========================================================
+      const onlineSearchInput = document.getElementById("online-search-input");
+      const onlineListEl = document.getElementById("online-list");
+      const savedCountEl = document.getElementById("saved-count");
+
+      function renderOnlineList() {
+        const query = onlineSearchInput.value.trim().toLowerCase();
+        savedCountEl.textContent = String(state.savedIds.size);
+        onlineListEl.innerHTML = "";
+
+        let list = onlineCatalog;
+        if (state.onlineSubTab === "saved") {
+          list = onlineCatalog.filter((item) => state.savedIds.has(item.id));
+        } else if (state.onlineSubTab === "playlists") {
+          list = [
+            { id: "pl1", title: "Midnight Drive Synthwave", channel: "6 tracks • Cloud Playlist", duration: "21m", grad: "linear-gradient(135deg,#9C47FC,#00E5FF)", trackIdx: 1 },
+            { id: "pl2", title: "Focus Frequencies", channel: "4 tracks • Cloud Playlist", duration: "14m", grad: "linear-gradient(135deg,#00E5FF,#00FF88)", trackIdx: 2 }
+          ];
+        } else if (query) {
+          list = onlineCatalog.filter((item) =>
+            item.title.toLowerCase().includes(query) || item.channel.toLowerCase().includes(query)
+          );
+        }
+
+        if (!list.length) {
+          const empty = document.createElement("div");
+          empty.style.cssText = "text-align:center;color:#8899B7;font-size:0.78rem;padding:28px 12px;";
+          empty.textContent = "No matching tracks found.";
+          onlineListEl.appendChild(empty);
+          return;
+        }
+
+        list.forEach((item) => {
+          const row = document.createElement("div");
+          row.className = "online-row";
+          const isSaved = state.savedIds.has(item.id);
+
+          row.innerHTML = `
+            <div class="online-thumb" style="background:${item.grad};">&#9654;</div>
+            <div class="online-meta">
+              <div class="online-title">${item.title}</div>
+              <div class="online-sub">${item.channel} &bull; ${item.duration}</div>
+            </div>
+            ${state.onlineSubTab !== "playlists"
+              ? `<button type="button" class="online-save-btn ${isSaved ? "saved" : ""}" aria-label="Toggle save">${isSaved ? "&#9733;" : "&#9734;"}</button>`
+              : ""}
+          `;
+
+          row.addEventListener("click", (e) => {
+            if (e.target.closest(".online-save-btn")) {
+              if (state.savedIds.has(item.id)) state.savedIds.delete(item.id);
+              else state.savedIds.add(item.id);
+              renderOnlineList();
+              renderTrackInfo();
+              return;
+            }
+            state.trackIndex = item.trackIdx;
+            state.currentTimeSec = 0;
+            state.isPlaying = true;
+            syncPlayButtons();
+            renderTrackInfo();
+            switchPhonePane("pane-now-playing");
+          });
+
+          onlineListEl.appendChild(row);
+        });
+      }
+
+      onlineSearchInput.addEventListener("input", renderOnlineList);
+      document.querySelectorAll(".online-chip").forEach((chip) => {
+        chip.addEventListener("click", () => {
+          state.onlineSubTab = chip.dataset.onlineTab;
+          document.querySelectorAll(".online-chip").forEach((c) => c.classList.toggle("active", c === chip));
+          renderOnlineList();
+        });
+      });
+      renderOnlineList();
+
+      // =========================================================
+      // 7. HTML5 CANVAS BEAT-SYNCED VISUALIZER (3 STYLES + 82% AGC)
+      // =========================================================
+      const visCanvas = document.getElementById("phone-visualizer-canvas");
+      const visCtx = visCanvas.getContext("2d");
+      const NUM_BARS = 36;
+      const MAX_RATIO = 0.82;
+      const mags = new Float32Array(NUM_BARS).fill(0.05);
+      const peakCaps = new Float32Array(NUM_BARS).fill(0.05);
+      const peakVels = new Float32Array(NUM_BARS).fill(0);
+
+      const ledStops = [
+        [0.00, [255, 179, 0]],
+        [0.18, [255, 42, 109]],
+        [0.38, [170, 43, 255]],
+        [0.58, [0, 240, 255]],
+        [0.80, [0, 255, 136]],
+        [1.00, [255, 140, 0]]
+      ];
+
+      function sampleLedRgb(t) {
+        const clamped = Math.max(0, Math.min(1, t));
+        for (let i = 0; i < ledStops.length - 1; i++) {
+          const [p0, c0] = ledStops[i];
+          const [p1, c1] = ledStops[i + 1];
+          if (clamped >= p0 && clamped <= p1) {
+            const k = (clamped - p0) / (p1 - p0);
+            return [
+              Math.round(c0[0] + (c1[0] - c0[0]) * k),
+              Math.round(c0[1] + (c1[1] - c0[1]) * k),
+              Math.round(c0[2] + (c1[2] - c0[2]) * k)
+            ];
+          }
+        }
+        return ledStops[ledStops.length - 1][1];
+      }
+
+      function resizeVisCanvas() {
+        const rect = visCanvas.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          const dpr = Math.min(window.devicePixelRatio || 1, 2);
+          visCanvas.width = Math.floor(rect.width * dpr);
+          visCanvas.height = Math.floor(rect.height * dpr);
+          visCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+      }
+      window.addEventListener("resize", resizeVisCanvas);
+
+      document.querySelectorAll(".vis-pill").forEach((pill) => {
+        pill.addEventListener("click", () => {
+          state.visualizerStyle = pill.dataset.visStyle;
+          document.querySelectorAll(".vis-pill").forEach((p) => p.classList.toggle("active", p === pill));
+        });
+      });
+
+      function roundRectPath(ctx, x, y, w, h, r) {
+        const rad = Math.min(r, w / 2, h / 2);
+        ctx.beginPath();
+        ctx.moveTo(x + rad, y);
+        ctx.lineTo(x + w - rad, y);
+        ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+        ctx.lineTo(x + w, y + h - rad);
+        ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+        ctx.lineTo(x + rad, y + h);
+        ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+        ctx.lineTo(x, y + rad);
+        ctx.quadraticCurveTo(x, y, x + rad, y);
+        ctx.closePath();
+      }
+
+      let lastTs = performance.now();
+      let simClock = 0;
+      let runningPeak = 1.0;
+
+      function updateAudioSimulation(dtSec) {
+        if (state.isPlaying) {
+          simClock += dtSec;
+          state.currentTimeSec += dtSec;
+          if (state.currentTimeSec >= tracks[state.trackIndex].durationSec) {
+            nextTrack();
+          }
+          if (Math.floor(simClock * 10) !== Math.floor((simClock - dtSec) * 10)) {
+            syncTimeUI();
+          }
+
+          // Update vinyl disc angle smoothly (18s per 360 deg)
+          state.discAngle = (state.discAngle + (dtSec * 360) / 18) % 360;
+          document.getElementById("vinyl-rotor").style.transform = `rotate(${state.discAngle.toFixed(2)}deg)`;
+
+          // Simulate rhythmic FFT bands with AGC + tanh soft-knee + 82% cap
+          const bpm = 118;
+          const beatPhase = (simClock * bpm) / 60;
+          const kick = Math.pow(Math.max(0, Math.sin((beatPhase % 1) * Math.PI)), 2.6);
+          const snare = Math.pow(Math.max(0, Math.sin(((beatPhase + 0.5) % 1) * Math.PI)), 4.0);
+
+          const raw = new Float32Array(NUM_BARS);
+          let frameMax = 0.01;
+          for (let i = 0; i < NUM_BARS; i++) {
+            const p = i / (NUM_BARS - 1);
+            const eqIdx = Math.min(7, Math.floor(p * 8));
+            const eqGain = state.eqEnabled ? Math.pow(10, state.eqBands[eqIdx] / 35) : 1.0;
+
+            const bassWeight = Math.exp(-p * 4.5) * (0.5 + 0.9 * kick);
+            const midWeight = Math.exp(-Math.pow((p - 0.45) * 3.5, 2)) * (0.4 + 0.75 * snare + 0.25 * Math.sin(simClock * 5.2 + i));
+            const highWeight = Math.pow(p, 1.3) * (0.25 + 0.55 * Math.abs(Math.sin(simClock * 9.5 + i * 0.7)));
+            const val = (bassWeight + midWeight + highWeight + 0.12 * Math.sin(simClock * 3.7 + i * 0.45)) * eqGain;
+            raw[i] = Math.max(0.05, val);
+            if (raw[i] > frameMax) frameMax = raw[i];
+          }
+
+          runningPeak = frameMax > runningPeak
+            ? runningPeak * 0.58 + frameMax * 0.42
+            : Math.max(0.65, runningPeak * 0.985);
+
+          for (let i = 0; i < NUM_BARS; i++) {
+            const norm = raw[i] / runningPeak;
+            const softKnee = Math.tanh(norm * 1.4);
+            const target = Math.max(0.03, Math.min(MAX_RATIO, softKnee * MAX_RATIO));
+            mags[i] = target >= mags[i] ? mags[i] * 0.16 + target * 0.84 : mags[i] * 0.78 + target * 0.22;
+          }
+        } else {
+          // Decay bars gently to floor when paused
+          for (let i = 0; i < NUM_BARS; i++) {
+            mags[i] = Math.max(0.03, mags[i] * 0.88);
+          }
+        }
+      }
+
+      function drawVisualizer() {
+        const rect = visCanvas.getBoundingClientRect();
+        if (rect.width === 0 || rect.height === 0) return;
+        if (visCanvas.width !== Math.floor(rect.width * Math.min(window.devicePixelRatio || 1, 2))) {
+          resizeVisCanvas();
+        }
+        const w = rect.width;
+        const h = rect.height;
+        visCtx.clearRect(0, 0, w, h);
+
+        if (state.visualizerStyle === "led") {
+          const spacing = 2.5;
+          const barW = Math.max(2.5, (w - spacing * (NUM_BARS - 1)) / NUM_BARS);
+          const reflH = Math.min(26, Math.max(12, h * 0.18));
+          const baselineY = h - reflH - 2;
+          const segH = 3.2;
+          const segGap = 1.8;
+          const step = segH + segGap;
+          const totalSegs = Math.max(5, Math.floor(baselineY / step));
+          const maxSegs = Math.max(3, Math.round(totalSegs * MAX_RATIO));
+          const reflMax = Math.max(2, Math.floor(reflH / step));
+
+          for (let i = 0; i < NUM_BARS; i++) {
+            const mag = Math.min(MAX_RATIO, mags[i]);
+            peakCaps[i] = mag >= peakCaps[i] ? mag : Math.max(mag, peakCaps[i] * 0.968);
+
+            const [r, g, b] = sampleLedRgb(i / (NUM_BARS - 1));
+            const x = i * (barW + spacing);
+            const litSegs = Math.max(1, Math.min(maxSegs, Math.round(mag * totalSegs)));
+            const peakSeg = Math.max(litSegs, Math.min(maxSegs, Math.round(peakCaps[i] * totalSegs)));
+
+            // Column neon bloom
+            const bloomTop = Math.max(0, baselineY - litSegs * step - 4);
+            const grad = visCtx.createLinearGradient(0, bloomTop, 0, baselineY);
+            grad.addColorStop(0, `rgba(${r},${g},${b},${(0.30 * mag).toFixed(2)})`);
+            grad.addColorStop(1, "rgba(0,0,0,0)");
+            visCtx.fillStyle = grad;
+            roundRectPath(visCtx, x - 1.5, bloomTop, barW + 3, baselineY - bloomTop, 3);
+            visCtx.fill();
+
+            // Segmented LED blocks
+            for (let s = 0; s < litSegs; s++) {
+              const segTop = baselineY - (s + 1) * step + segGap;
+              const isHot = s >= litSegs - 2 && mag > 0.28;
+              visCtx.fillStyle = isHot
+                ? `rgba(${Math.min(255, r + 60)},${Math.min(255, g + 60)},${Math.min(255, b + 60)},0.96)`
+                : `rgba(${r},${g},${b},0.88)`;
+              roundRectPath(visCtx, x, segTop, barW, segH, 1.5);
+              visCtx.fill();
+            }
+
+            // Dynamic peak cap
+            if (peakCaps[i] > 0.1) {
+              const capTop = Math.max(0, baselineY - peakSeg * step + segGap);
+              visCtx.fillStyle = `rgba(${Math.min(255, r + 110)},${Math.min(255, g + 110)},${Math.min(255, b + 110)},0.95)`;
+              roundRectPath(visCtx, x, capTop, barW, segH, 1.5);
+              visCtx.fill();
+            }
+
+            // Floor mirror reflection
+            const reflCount = Math.max(1, Math.min(reflMax, Math.round(litSegs * 0.35)));
+            for (let rs = 0; rs < reflCount; rs++) {
+              const rTop = baselineY + 3 + rs * step;
+              const alpha = Math.pow(1 - (rs + 1) / reflMax, 1.7) * (0.28 * mag + 0.04);
+              visCtx.fillStyle = `rgba(${r},${g},${b},${alpha.toFixed(3)})`;
+              roundRectPath(visCtx, x, rTop, barW, segH, 1.5);
+              visCtx.fill();
+            }
+          }
+        } else if (state.visualizerStyle === "aurora") {
+          const baseY = h - 6;
+          const maxWaveH = baseY * MAX_RATIO;
+          const ribbons = [
+            { slice: mags.slice(12, 24), color: "#9C47FC", phaseOff: 1.9, cycles: 2.3, weight: 0.92 },
+            { slice: mags.slice(24, 36), color: "#FF2A85", phaseOff: 3.7, cycles: 3.0, weight: 0.85 },
+            { slice: mags.slice(0, 12), color: "#00E5FF", phaseOff: 0.0, cycles: 1.8, weight: 1.0 }
+          ];
+
+          ribbons.forEach((rb) => {
+            const pts = [{ x: 0, y: baseY }];
+            const steps = 18;
+            for (let k = 0; k < steps; k++) {
+              const xn = k / (steps - 1);
+              const env = Math.pow(Math.sin(xn * Math.PI), 0.55);
+              const bPos = xn * (rb.slice.length - 1);
+              const idx0 = Math.floor(bPos);
+              const idx1 = Math.min(rb.slice.length - 1, idx0 + 1);
+              const e = rb.slice[idx0] * (1 - (bPos - idx0)) + rb.slice[idx1] * (bPos - idx0);
+              const ripple = 0.86 + 0.14 * Math.sin(xn * rb.cycles * Math.PI * 2 + simClock * 2.2 + rb.phaseOff);
+              const amp = Math.min(1, e * rb.weight * ripple * env);
+              pts.push({ x: xn * w, y: baseY - amp * maxWaveH });
+            }
+            pts.push({ x: w, y: baseY });
+
+            visCtx.beginPath();
+            visCtx.moveTo(pts[0].x, pts[0].y);
+            for (let j = 1; j < pts.length; j++) {
+              const prev = pts[j - 1];
+              const curr = pts[j];
+              visCtx.quadraticCurveTo(prev.x, prev.y, (prev.x + curr.x) / 2, (prev.y + curr.y) / 2);
+            }
+            visCtx.lineTo(w, baseY);
+
+            // Glowing crest stroke (open wave curve only)
+            visCtx.strokeStyle = rb.color + "44";
+            visCtx.lineWidth = 6;
+            visCtx.lineCap = "round";
+            visCtx.lineJoin = "round";
+            visCtx.stroke();
+            visCtx.strokeStyle = rb.color;
+            visCtx.lineWidth = 2;
+            visCtx.stroke();
+
+            // Soft vertical gradient fill underneath curve
+            visCtx.lineTo(0, baseY);
+            visCtx.closePath();
+            const gFill = visCtx.createLinearGradient(0, baseY - maxWaveH, 0, baseY);
+            gFill.addColorStop(0, rb.color + "4D");
+            gFill.addColorStop(0.7, rb.color + "14");
+            gFill.addColorStop(1, "transparent");
+            visCtx.fillStyle = gFill;
+            visCtx.fill();
+          });
+        } else {
+          // Cyber Pulse
+          const spacing = 2.5;
+          const slotW = Math.max(3, (w - spacing * (NUM_BARS - 1)) / NUM_BARS);
+          const barW = Math.max(2, Math.min(5.5, slotW * 0.56));
+          const barOffset = (slotW - barW) / 2;
+          const baseY = h - 6;
+
+          const lineGrad = visCtx.createLinearGradient(0, 0, w, 0);
+          lineGrad.addColorStop(0, "rgba(168,85,247,0.3)");
+          lineGrad.addColorStop(0.5, "rgba(0,229,255,0.6)");
+          lineGrad.addColorStop(1, "rgba(168,85,247,0.3)");
+          visCtx.strokeStyle = lineGrad;
+          visCtx.lineWidth = 1;
+          visCtx.beginPath();
+          visCtx.moveTo(0, baseY);
+          visCtx.lineTo(w, baseY);
+          visCtx.stroke();
+
+          const barGrad = visCtx.createLinearGradient(0, baseY * (1 - MAX_RATIO), 0, baseY);
+          barGrad.addColorStop(0, "#00E5FF");
+          barGrad.addColorStop(0.55, "#A855F7");
+          barGrad.addColorStop(1, "rgba(122, 20, 243, 0.35)");
+
+          for (let i = 0; i < NUM_BARS; i++) {
+            const mag = Math.min(MAX_RATIO, mags[i]);
+            if (mag >= peakCaps[i]) {
+              peakCaps[i] = mag;
+              peakVels[i] = 0;
+            } else {
+              peakVels[i] = Math.min(0.035, peakVels[i] + 0.0014);
+              peakCaps[i] = Math.max(mag, peakCaps[i] - peakVels[i]);
+            }
+
+            const x = i * (slotW + spacing) + barOffset;
+            const barH = Math.max(4, mag * baseY);
+            const topY = baseY - barH;
+
+            visCtx.fillStyle = barGrad;
+            roundRectPath(visCtx, x, topY, barW, barH, barW / 2);
+            visCtx.fill();
+
+            const dotY = Math.max(4, Math.min(baseY - 3, baseY - peakCaps[i] * baseY - 4));
+            const dotX = x + barW / 2;
+            visCtx.beginPath();
+            visCtx.arc(dotX, dotY, barW * 0.9, 0, Math.PI * 2);
+            visCtx.fillStyle = "rgba(0, 229, 255, 0.38)";
+            visCtx.fill();
+
+            visCtx.beginPath();
+            visCtx.arc(dotX, dotY, Math.max(1.7, barW * 0.48), 0, Math.PI * 2);
+            visCtx.fillStyle = "#FFFFFF";
+            visCtx.fill();
+          }
+        }
+      }
+
+      function mainLoop(now) {
+        const dt = Math.min(0.05, (now - lastTs) / 1000);
+        lastTs = now;
+        updateAudioSimulation(dt);
+        drawVisualizer();
+        requestAnimationFrame(mainLoop);
+      }
+
+      // Initialize phone demo state & kick off animation loop
+      renderTrackInfo();
+      syncPlayButtons();
+      resizeVisCanvas();
+      requestAnimationFrame(mainLoop);
+    })();
+  </script>
+</body>
+</html>

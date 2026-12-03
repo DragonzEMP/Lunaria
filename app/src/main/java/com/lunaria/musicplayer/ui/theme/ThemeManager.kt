@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.lunaria.musicplayer.player.VisualizerStyle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -53,6 +54,7 @@ object ThemeManager {
     private val KEY_PRIMARY_GLOW = intPreferencesKey("primary_glow")
     private val KEY_SECONDARY_ACCENT = intPreferencesKey("secondary_accent")
     private val KEY_EQ_WARNING_SHOWN_COUNT = intPreferencesKey("eq_warning_shown_count")
+    private val KEY_VISUALIZER_STYLE = stringPreferencesKey("visualizer_style")
 
     val Presets = listOf(
         LunariaPalette("celestial", "Celestial Neon", Color(0xFF9C47FC), Color(0xFF00F0FF)),
@@ -68,6 +70,20 @@ object ThemeManager {
 
     private val _eqWarningShownCount = MutableStateFlow(0)
     val eqWarningShownCount: StateFlow<Int> = _eqWarningShownCount.asStateFlow()
+
+    private val _visualizerStyle = MutableStateFlow(VisualizerStyle.LED_SPECTRUM)
+    val visualizerStyle: StateFlow<VisualizerStyle> = _visualizerStyle.asStateFlow()
+
+    fun setVisualizerStyle(style: VisualizerStyle) {
+        _visualizerStyle.value = style
+        scope.launch {
+            try {
+                dataStore?.edit { prefs ->
+                    prefs[KEY_VISUALIZER_STYLE] = style.id
+                }
+            } catch (_: Exception) {}
+        }
+    }
 
     fun incrementEqWarningCount() {
         val newCount = _eqWarningShownCount.value + 1
@@ -99,6 +115,9 @@ object ThemeManager {
 
                 val warningCount = prefs?.get(KEY_EQ_WARNING_SHOWN_COUNT) ?: 0
                 _eqWarningShownCount.value = warningCount
+
+                val savedVisStyle = VisualizerStyle.fromId(prefs?.get(KEY_VISUALIZER_STYLE))
+                _visualizerStyle.value = savedVisStyle
 
                 _currentTheme.value = DefaultThemeColors.copy(
                     paletteName = savedName,

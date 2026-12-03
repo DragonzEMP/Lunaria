@@ -110,13 +110,14 @@ fun LunariaApp() {
     val context = LocalContext.current
     var currentDestination by remember { mutableStateOf(AppDestination.Splash) }
     var showRecordAudioRationale by remember { mutableStateOf(false) }
+    var hasPromptedRecordAudio by remember { mutableStateOf(false) }
 
     val recordAudioLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { isGranted ->
         VisualizerManager.updatePermission(isGranted)
         if (isGranted) {
-            VisualizerManager.attachToAudioSession(PlaybackManager.getAudioSessionId(), true)
+            VisualizerManager.attachToAudioSession(PlaybackManager.getAudioSessionId(), true, forceReattach = true)
         }
     }
 
@@ -125,9 +126,9 @@ fun LunariaApp() {
         currentDestination = AppDestination.ModeSelection
     }
 
-    // Check permission when transitioning into LocalMain screen
+    // Check permission when transitioning into either LocalMain or OnlinePlay so Visualizer works in both modes
     LaunchedEffect(currentDestination) {
-        if (currentDestination == AppDestination.LocalMain) {
+        if (currentDestination == AppDestination.LocalMain || currentDestination == AppDestination.OnlinePlay) {
             val hasPerm = ContextCompat.checkSelfPermission(
                 context,
                 Manifest.permission.RECORD_AUDIO
@@ -136,7 +137,8 @@ fun LunariaApp() {
             if (hasPerm) {
                 VisualizerManager.updatePermission(true)
                 VisualizerManager.attachToAudioSession(PlaybackManager.getAudioSessionId(), true)
-            } else {
+            } else if (!hasPromptedRecordAudio) {
+                hasPromptedRecordAudio = true
                 showRecordAudioRationale = true
             }
         }

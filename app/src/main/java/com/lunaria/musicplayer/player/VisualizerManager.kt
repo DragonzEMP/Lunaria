@@ -14,6 +14,34 @@ import kotlinx.coroutines.launch
 import kotlin.math.ceil
 import kotlin.math.pow
 import kotlin.math.sqrt
+import kotlin.math.tanh
+
+enum class VisualizerStyle(
+    val id: String,
+    val title: String,
+    val description: String
+) {
+    LED_SPECTRUM(
+        id = "led_spectrum",
+        title = "Neon LED Spectrum",
+        description = "Segmented rainbow LED blocks with neon floor reflection"
+    ),
+    AURORA_WAVE(
+        id = "aurora_wave",
+        title = "Liquid Aurora Wave",
+        description = "Flowing cyan, purple & magenta Bezier wave ribbons"
+    ),
+    CYBER_PULSE(
+        id = "cyber_pulse",
+        title = "Cyber Pulse",
+        description = "Sleek neon pulse bars with gravity peak-hold dots"
+    );
+
+    companion object {
+        fun fromId(id: String?): VisualizerStyle =
+            entries.firstOrNull { it.id == id } ?: LED_SPECTRUM
+    }
+}
 
 /**
  * Manages the Android Visualizer API, capturing Fast Fourier Transform (FFT) frequency bands
@@ -23,15 +51,18 @@ object VisualizerManager {
 
     private const val TAG = "VisualizerManager"
     const val NUM_BARS = 36
+    const val MAX_BAR_HEIGHT_RATIO = 0.82f
+    private const val MIN_RUNNING_PEAK = 28f
 
     private var visualizer: Visualizer? = null
     private var currentSessionId: Int = 0
     private var isPlayingActive: Boolean = false
     private var hasRecordPermission: Boolean = false
     private var activeSamplingRateHz: Int = 44100
+    private var runningPeak: Float = 45f
 
-    private val smoothedMagnitudes = FloatArray(NUM_BARS) { 0.05f }
-    private val _magnitudes = MutableStateFlow<List<Float>>(List(NUM_BARS) { 0.05f })
+    private val smoothedMagnitudes = FloatArray(NUM_BARS) { 0.04f }
+    private val _magnitudes = MutableStateFlow<List<Float>>(List(NUM_BARS) { 0.04f })
     val magnitudes: StateFlow<List<Float>> = _magnitudes.asStateFlow()
 
     private val scope = CoroutineScope(Dispatchers.Default + Job())
@@ -43,18 +74,30 @@ object VisualizerManager {
 
     /**
      * Attaches visualizer to the audioSessionId with permission check.
+     * Completely independent of Equalizer/AudioFx state.
      */
-    fun attachToAudioSession(audioSessionId: Int, hasPermission: Boolean) {
+    fun attachToAudioSession(
+        audioSessionId: Int,
+        hasPermission: Boolean,
+        forceReattach: Boolean = false
+    ) {
         hasRecordPermission = hasPermission
         if (!hasPermission || audioSessionId <= 0) {
             release()
             return
         }
 
-        if (audioSessionId == currentSessionId && visualizer != null) return
-        currentSessionId = audioSessionId
+        if (!forceReattach && audioSessionId == currentSessionId && visualizer != null) {
+            try {
+                visualizer?.enabled = isPlayingActive
+            } catch (e: Exception) {
+                Log.w(TAG, "Error syncing visualizer enabled state: ${e.message}")
+            }
+            return
+        }
 
         release()
+        currentSessionId = audioSessionId
 
         try {
             val captureSizeRange = Visualizer.getCaptureSizeRange()
@@ -92,7 +135,7 @@ object VisualizerManager {
                 )
                 enabled = isPlayingActive
             }
-            Log.d(TAG, "Visualizer attached to session $audioSessionId (size $captureSize, sampleRate $activeSamplingRateHz)")
+            Log.d(TAG, "Visualizer attached to session $audioSessionId (size $captureSize, sampleRate $activeSamplingRateHz, active=$isPlayingActive)")
         } catch (e: Exception) {
             Log.e(TAG, "Error initializing Visualizer: ${e.message}", e)
         }
@@ -121,8 +164,8 @@ object VisualizerManager {
 
     /**
      * Processes raw FFT bytes into NUM_BARS musically-spaced frequency bands
-     * using logarithmic frequency binning from ~35Hz to ~14kHz, pink-noise / Fletcher-Munson
-     * compensation curve, and non-linear dynamic range compression.
+     * using logarithmic frequency binning, Dynamic Auto-Gain Control (AGC),
+     * soft-knee tanh compression, and an 82% visual headroom cap.
      */
     private fun processFftData(fft: ByteArray) {
         val n = fft.size
@@ -135,7 +178,8 @@ object VisualizerManager {
         val minFreq = 35.0
         val maxFreq = 14000.0.coerceAtMost((activeSamplingRateHz / 2.0) - 200.0)
 
-        val newMagnitudes = FloatArray(NUM_BARS)
+        val rawBands = FloatArray(NUM_BARS)
+        var framePeak = 0f
 
         for (i in 0 until NUM_BARS) {
             val t0 = i.toDouble() / NUM_BARS
@@ -158,22 +202,41 @@ object VisualizerManager {
                 }
             }
 
-            // 1. Non-linear dynamic compression: amplifies quiet treble details without clipping bass
-            val normMag = (peakMagnitude / 92.0).pow(0.74).toFloat().coerceIn(0f, 1.2f)
-
-            // 2. Pink-noise / Fletcher-Munson equal loudness compensation:
-            // High/mid frequencies naturally have less sound power; progressively boost them so waves pulse across the full screen
+            // Gentle sub-linear curve + moderate high-frequency loudness compensation
+            val compressed = peakMagnitude.pow(0.78).toFloat()
             val progress = i.toFloat() / (NUM_BARS - 1).toFloat()
-            val compensation = 1.0f + 3.6f * progress.toDouble().pow(1.35).toFloat()
+            val compensation = 1.0f + 2.4f * progress.toDouble().pow(1.25).toFloat()
+            val rawValue = compressed * compensation
+            rawBands[i] = rawValue
+            if (rawValue > framePeak) {
+                framePeak = rawValue
+            }
+        }
 
-            val weighted = (normMag * compensation).coerceIn(0.04f, 1.0f)
+        // Dynamic Auto-Gain Control: fast attack on loud sections, slow decay on quiet passages
+        runningPeak = if (framePeak > runningPeak) {
+            (runningPeak * 0.55f + framePeak * 0.45f).coerceAtLeast(MIN_RUNNING_PEAK)
+        } else {
+            (runningPeak * 0.985f).coerceAtLeast(MIN_RUNNING_PEAK)
+        }
 
-            // 3. Fast attack for punchy transient beats, smooth decay fall-off
+        val newMagnitudes = FloatArray(NUM_BARS)
+        val safePeak = runningPeak.coerceAtLeast(MIN_RUNNING_PEAK)
+
+        for (i in 0 until NUM_BARS) {
+            // Normalize relative to rolling peak and apply soft-knee tanh compression
+            val normalized = (rawBands[i] / safePeak).coerceAtLeast(0f)
+            val softKnee = tanh((normalized * 1.4f).toDouble()).toFloat()
+
+            // Enforce 82% maximum height ceiling (preserving ~18% visual headroom at the top)
+            val target = (softKnee * MAX_BAR_HEIGHT_RATIO).coerceIn(0.03f, MAX_BAR_HEIGHT_RATIO)
+
+            // Fast attack for punchy transient beats, smooth decay fall-off
             val current = smoothedMagnitudes[i]
-            smoothedMagnitudes[i] = if (weighted >= current) {
-                current * 0.12f + weighted * 0.88f // Rapid beat attack
+            smoothedMagnitudes[i] = if (target >= current) {
+                current * 0.14f + target * 0.86f
             } else {
-                current * 0.76f + weighted * 0.24f // Smooth musical decay
+                current * 0.76f + target * 0.24f
             }
             newMagnitudes[i] = smoothedMagnitudes[i]
         }
@@ -189,10 +252,11 @@ object VisualizerManager {
         decayJob = scope.launch {
             while (isActive) {
                 if (!isPlayingActive) {
+                    runningPeak = (runningPeak * 0.96f).coerceAtLeast(MIN_RUNNING_PEAK)
                     var allSettled = true
                     for (i in 0 until NUM_BARS) {
-                        if (smoothedMagnitudes[i] > 0.05f) {
-                            smoothedMagnitudes[i] = (smoothedMagnitudes[i] * 0.85f).coerceAtLeast(0.04f)
+                        if (smoothedMagnitudes[i] > 0.04f) {
+                            smoothedMagnitudes[i] = (smoothedMagnitudes[i] * 0.85f).coerceAtLeast(0.03f)
                             allSettled = false
                         }
                     }

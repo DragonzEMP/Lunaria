@@ -1,5 +1,7 @@
 package com.lunaria.musicplayer.online
 
+import android.net.Uri
+import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -9,6 +11,7 @@ import org.schabi.newpipe.extractor.downloader.Downloader
 import org.schabi.newpipe.extractor.downloader.Request
 import org.schabi.newpipe.extractor.downloader.Response
 import org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException
+import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -60,7 +63,17 @@ class OkHttpDownloader(private val client: OkHttpClient) : Downloader() {
     }
 }
 
+data class ExtractedAudioStream(
+    val url: String,
+    val formatName: String,
+    val bitrate: Int,
+    val isProgressive: Boolean,
+    val releaseYear: Int? = null,
+    val highResThumbnailUrl: String? = null
+)
+
 object YouTubeStreamExtractor {
+    private const val TAG = "LunariaDownload"
     private val client = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
@@ -80,7 +93,15 @@ object YouTubeStreamExtractor {
         }
     }
 
-    suspend fun extractAudioStreamUrl(videoId: String): Result<String> = withContext(Dispatchers.IO) {
+    suspend fun extractAudioStreamUrl(videoId: String): Result<String> {
+        return extractDownloadAudioStream(videoId).map { it.url }
+    }
+
+    /**
+     * Extracts the best progressive audio stream for playback or MP3 downloading,
+     * strongly prioritizing PROGRESSIVE_HTTP M4A/AAC streams for reliable MediaCodec decoding.
+     */
+    suspend fun extractDownloadAudioStream(videoId: String): Result<ExtractedAudioStream> = withContext(Dispatchers.IO) {
         init()
         var lastError: Throwable? = null
 
@@ -94,32 +115,69 @@ object YouTubeStreamExtractor {
                     return@withContext Result.failure(Exception("No audio streams available for this track"))
                 }
 
-                // Select highest bitrate stream, prioritizing M4A or WEBM_OPUS
-                val bestStream = audioStreams
-                    .filter { it.content?.isNotBlank() == true || it.url?.isNotBlank() == true }
-                    .maxByOrNull { stream ->
-                        var score = stream.bitrate
-                        val formatName = stream.format?.name.orEmpty()
-                        if (formatName.contains("M4A", ignoreCase = true)) {
-                            score += 1000 // Preference for m4a
-                        }
-                        score
-                    } ?: audioStreams.firstOrNull()
+                val validStreams = audioStreams.filter {
+                    !it.content.isNullOrBlank() || !it.url.isNullOrBlank()
+                }
+                if (validStreams.isEmpty()) {
+                    return@withContext Result.failure(Exception("No valid audio stream URLs found"))
+                }
 
-                val streamUrl = bestStream?.content?.ifBlank { null } ?: bestStream?.url?.ifBlank { null }
+                val bestStream = validStreams.maxByOrNull { stream ->
+                    var score = stream.bitrate.toLong()
+                    val formatName = stream.format?.name.orEmpty()
+                    val isProgressive = stream.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP
+                    if (isProgressive) {
+                        score += 10_000_000L
+                    }
+                    if (formatName.contains("M4A", ignoreCase = true) ||
+                        formatName.contains("MP4", ignoreCase = true)
+                    ) {
+                        score += 1_000_000L
+                    }
+                    score
+                } ?: validStreams.first()
+
+                val streamUrl = bestStream.content?.ifBlank { null } ?: bestStream.url?.ifBlank { null }
                 if (streamUrl.isNullOrBlank()) {
                     return@withContext Result.failure(Exception("Extracted stream URL is empty or unavailable"))
                 }
 
-                return@withContext Result.success(streamUrl)
+                val formatName = bestStream.format?.name ?: "UNKNOWN"
+                val isProgressive = bestStream.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP
+                val host = runCatching { Uri.parse(streamUrl).host }.getOrNull() ?: "unknown"
+                val releaseYear = runCatching {
+                    streamInfo.uploadDate?.offsetDateTime()?.year
+                        ?: streamInfo.textualUploadDate?.let { dateStr ->
+                            Regex("""(19|20)\d{2}""").find(dateStr)?.value?.toIntOrNull()
+                        }
+                }.getOrNull()
+                val highResThumb = runCatching {
+                    streamInfo.thumbnails.maxByOrNull { it.width * it.height }?.url
+                }.getOrNull()
+
+                Log.d(
+                    TAG,
+                    "Selected stream for $videoId: format=$formatName, bitrate=${bestStream.bitrate}, progressive=$isProgressive, year=$releaseYear, host=$host"
+                )
+
+                return@withContext Result.success(
+                    ExtractedAudioStream(
+                        url = streamUrl,
+                        formatName = formatName,
+                        bitrate = bestStream.bitrate,
+                        isProgressive = isProgressive,
+                        releaseYear = releaseYear,
+                        highResThumbnailUrl = highResThumb
+                    )
+                )
             } catch (e: Throwable) {
                 lastError = e
+                Log.e(TAG, "Stream extraction attempt $attempt failed for $videoId: ${e.message}", e)
                 val isReloadError = e.message?.contains("The page needs to be reloaded", ignoreCase = true) == true ||
                         e.cause?.message?.contains("The page needs to be reloaded", ignoreCase = true) == true ||
                         e is ContentNotAvailableException
 
                 if (attempt == 1 && isReloadError) {
-                    // Reset and reinitialize Downloader to clear any stale state
                     synchronized(this@YouTubeStreamExtractor) {
                         isInitialized = false
                         init()
