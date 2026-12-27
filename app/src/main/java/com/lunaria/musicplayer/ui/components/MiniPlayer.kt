@@ -2,7 +2,6 @@ package com.lunaria.musicplayer.ui.components
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,6 +23,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
@@ -52,6 +53,9 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.lunaria.musicplayer.R
 import com.lunaria.musicplayer.player.PlaybackManager
+import com.lunaria.musicplayer.sync.PcOutputArtBadge
+import com.lunaria.musicplayer.sync.PcRemoteManager
+import android.net.Uri
 import com.lunaria.musicplayer.ui.theme.MetallicMuted
 import com.lunaria.musicplayer.ui.theme.MetallicText
 import com.lunaria.musicplayer.ui.theme.PrimaryGlow
@@ -69,6 +73,8 @@ fun MiniPlayer(
     val isPlaying by PlaybackManager.isPlaying.collectAsState()
     val currentPositionMs by PlaybackManager.currentPositionMs.collectAsState()
     val durationMs by PlaybackManager.durationMs.collectAsState()
+    val pcRemoteActive by PcRemoteManager.isActive.collectAsState()
+    val remotePlayback by PcRemoteManager.remoteState.collectAsState()
 
     // Horizontal swipe gesture state to skip tracks
     var dragOffsetX by remember { mutableFloatStateOf(0f) }
@@ -80,10 +86,34 @@ fun MiniPlayer(
         label = "MiniPlayerSwipe"
     )
 
-    val track = currentTrack ?: return // Don't show if no track has ever been loaded
+    val remoteTrack = remotePlayback?.track
+    val track = if (pcRemoteActive && remoteTrack != null) {
+        com.lunaria.musicplayer.domain.model.AudioTrack(
+            id = (remoteTrack.videoId ?: remoteTrack.id).hashCode().toLong(),
+            title = remoteTrack.title,
+            artist = remoteTrack.artist,
+            album = "Desktop",
+            duration = (remoteTrack.duration * 1000).toLong().coerceAtLeast(1L),
+            uri = Uri.EMPTY,
+            albumArtUri = remoteTrack.thumbnailUrl?.let { Uri.parse(it) },
+        )
+    } else {
+        currentTrack
+    } ?: return
 
-    val maxDuration = if (durationMs > 0) durationMs else track.duration.coerceAtLeast(1L)
-    val progressFraction = (currentPositionMs.toFloat() / maxDuration.toFloat()).coerceIn(0f, 1f)
+    val displayPlaying = if (pcRemoteActive) remotePlayback?.isPlaying == true else isPlaying
+    val positionMs = if (pcRemoteActive) {
+        ((remotePlayback?.positionSec ?: 0.0) * 1000).toLong()
+    } else {
+        currentPositionMs
+    }
+    val maxDuration = when {
+        pcRemoteActive && remoteTrack != null && remoteTrack.duration > 0 ->
+            (remoteTrack.duration * 1000).toLong().coerceAtLeast(1L)
+        durationMs > 0 -> durationMs
+        else -> track.duration.coerceAtLeast(1L)
+    }
+    val progressFraction = (positionMs.toFloat() / maxDuration.toFloat()).coerceIn(0f, 1f)
 
     Surface(
         modifier = modifier
@@ -133,26 +163,32 @@ fun MiniPlayer(
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Album Art Thumbnail with glowing border
+                // Album Art Thumbnail with glowing border + PC output badge
                 Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(SurfaceVariantDark)
-                        .border(1.dp, SecondaryAccent.copy(alpha = 0.35f), RoundedCornerShape(10.dp)),
-                    contentAlignment = Alignment.Center
+                    modifier = Modifier.size(44.dp),
+                    contentAlignment = Alignment.BottomEnd
                 ) {
-                    AsyncImage(
-                        model = ImageRequest.Builder(LocalContext.current)
-                            .data(track.albumArtUri ?: track.uri)
-                            .crossfade(true)
-                            .build(),
-                        placeholder = painterResource(id = R.drawable.ic_logo_lunaria),
-                        error = painterResource(id = R.drawable.ic_logo_lunaria),
-                        contentDescription = track.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(SurfaceVariantDark)
+                            .border(1.dp, SecondaryAccent.copy(alpha = 0.35f), RoundedCornerShape(10.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        AsyncImage(
+                            model = ImageRequest.Builder(LocalContext.current)
+                                .data(track.albumArtUri ?: track.uri)
+                                .crossfade(true)
+                                .build(),
+                            placeholder = painterResource(id = R.drawable.ic_logo_lunaria),
+                            error = painterResource(id = R.drawable.ic_logo_lunaria),
+                            contentDescription = track.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    PcOutputArtBadge(modifier = Modifier.size(18.dp))
                 }
 
                 Spacer(modifier = Modifier.width(12.dp))
@@ -178,6 +214,18 @@ fun MiniPlayer(
                     )
                 }
 
+                IconButton(
+                    onClick = { PlaybackManager.skipToPrevious() },
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.SkipPrevious,
+                        contentDescription = "Previous",
+                        tint = MetallicText,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
                 // Play / Pause button
                 Box(
                     modifier = Modifier
@@ -192,10 +240,22 @@ fun MiniPlayer(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                        contentDescription = if (isPlaying) "Pause" else "Play",
+                        imageVector = if (displayPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                        contentDescription = if (displayPlaying) "Pause" else "Play",
                         tint = SurfaceDark,
                         modifier = Modifier.size(22.dp)
+                    )
+                }
+
+                IconButton(
+                    onClick = { PlaybackManager.skipToNext() },
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.SkipNext,
+                        contentDescription = "Next",
+                        tint = MetallicText,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }

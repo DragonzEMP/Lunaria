@@ -57,6 +57,8 @@ import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.automirrored.filled.VolumeDown
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -112,6 +114,9 @@ import com.lunaria.musicplayer.lyrics.LyricsResult
 import com.lunaria.musicplayer.online.AudioDownloadManager
 import com.lunaria.musicplayer.online.OnlineRepository
 import com.lunaria.musicplayer.player.PlaybackManager
+import com.lunaria.musicplayer.sync.PcOutputArtBadge
+import com.lunaria.musicplayer.sync.PcRemoteManager
+import com.lunaria.musicplayer.sync.PcRemoteToggleButton
 import com.lunaria.musicplayer.ui.components.CosmicParticleEffect
 import com.lunaria.musicplayer.ui.components.NeonVisualizer
 import com.lunaria.musicplayer.ui.theme.BackgroundDark
@@ -148,6 +153,9 @@ fun NowPlayingScreen(
     val durationMs by PlaybackManager.durationMs.collectAsState()
     val isShuffle by PlaybackManager.isShuffle.collectAsState()
     val repeatMode by PlaybackManager.repeatMode.collectAsState()
+    val localVolume by PlaybackManager.volume.collectAsState()
+    val pcRemoteActive by PcRemoteManager.isActive.collectAsState()
+    val remotePlayback by PcRemoteManager.remoteState.collectAsState()
     val activeDownloadVideoId by AudioDownloadManager.activeDownloadVideoId.collectAsState()
     val downloadStatusText by AudioDownloadManager.downloadStatusText.collectAsState()
     val downloadFeedback by AudioDownloadManager.feedbackEvent.collectAsState()
@@ -210,7 +218,23 @@ fun NowPlayingScreen(
     var isScrubbing by remember { mutableStateOf(false) }
     var scrubPosition by remember { mutableFloatStateOf(0f) }
 
-    val effectiveTrack = currentTrack ?: AudioTrack(
+    val remoteTrack = remotePlayback?.track
+    val effectiveTrack = if (pcRemoteActive && remoteTrack != null) {
+        val art = remoteTrack.thumbnailUrl?.takeIf { it.isNotBlank() }?.let { android.net.Uri.parse(it) }
+        val durMs = (remoteTrack.duration * 1000).toLong().coerceAtLeast(1L)
+        AudioTrack(
+            id = (remoteTrack.videoId ?: remoteTrack.id).hashCode().toLong(),
+            title = remoteTrack.title,
+            artist = remoteTrack.artist,
+            album = remoteTrack.album ?: "Desktop",
+            duration = durMs,
+            uri = android.net.Uri.EMPTY,
+            albumArtUri = art,
+            format = "STREAM",
+            bitrate = "PC",
+            sampleRate = "Desktop",
+        )
+    } else currentTrack ?: AudioTrack(
         id = 0,
         title = "Celestia Aurora",
         artist = "Lunaria Synth Orchestra",
@@ -222,8 +246,33 @@ fun NowPlayingScreen(
         sampleRate = "44.1 kHz"
     )
 
-    val maxDuration = if (durationMs > 0) durationMs else effectiveTrack.duration.coerceAtLeast(1L)
-    val currentPos = if (isScrubbing) (scrubPosition * maxDuration).toLong() else currentPositionMs
+    val remoteIsPlaying = remotePlayback?.isPlaying == true
+    val displayIsPlaying = if (pcRemoteActive) remoteIsPlaying else isPlaying
+    val displayShuffle = if (pcRemoteActive) remotePlayback?.shuffle == true else isShuffle
+    val displayRepeat = if (pcRemoteActive) {
+        when (remotePlayback?.repeatMode) {
+            "one" -> 2
+            "all" -> 1
+            else -> 0
+        }
+    } else repeatMode
+    val displayVolume = if (pcRemoteActive) {
+        (remotePlayback?.volume?.toFloat() ?: localVolume).coerceIn(0f, 1f)
+    } else {
+        localVolume
+    }
+    val maxDuration = when {
+        pcRemoteActive && remoteTrack != null && remoteTrack.duration > 0 ->
+            (remoteTrack.duration * 1000).toLong().coerceAtLeast(1L)
+        durationMs > 0 -> durationMs
+        else -> effectiveTrack.duration.coerceAtLeast(1L)
+    }
+    val basePositionMs = if (pcRemoteActive) {
+        ((remotePlayback?.positionSec ?: 0.0) * 1000).toLong()
+    } else {
+        currentPositionMs
+    }
+    val currentPos = if (isScrubbing) (scrubPosition * maxDuration).toLong() else basePositionMs
     val progressFraction = (currentPos.toFloat() / maxDuration.toFloat()).coerceIn(0f, 1f)
     val isOnlineSaved = currentOnlineTrack != null &&
         savedOnlineTracks.any { it.videoId == currentOnlineTrack?.videoId }
@@ -329,6 +378,8 @@ fun NowPlayingScreen(
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 2.sp
                 )
+
+                PcRemoteToggleButton()
 
                 Box {
                     IconButton(
@@ -437,36 +488,46 @@ fun NowPlayingScreen(
 
                         // 2. Massive Centered Album Artwork (clickable to enter Disc & Lyrics View)
                         Box(
-                            modifier = Modifier
-                                .size(280.dp)
-                                .shadow(
-                                    elevation = 28.dp,
-                                    shape = RoundedCornerShape(28.dp),
-                                    spotColor = PrimaryGlow,
-                                    ambientColor = PrimaryGlow
-                                )
-                                .clip(RoundedCornerShape(28.dp))
-                                .background(SurfaceDark)
-                                .border(
-                                    width = 2.dp,
-                                    brush = Brush.linearGradient(
-                                        listOf(PrimaryGlow, SecondaryAccent)
-                                    ),
-                                    shape = RoundedCornerShape(28.dp)
-                                )
-                                .clickable { showDiscLyricsView = true },
-                            contentAlignment = Alignment.Center
+                            modifier = Modifier.size(280.dp),
+                            contentAlignment = Alignment.BottomEnd
                         ) {
-                            AsyncImage(
-                                model = ImageRequest.Builder(context)
-                                    .data(effectiveTrack.albumArtUri ?: effectiveTrack.uri)
-                                    .crossfade(true)
-                                    .build(),
-                                placeholder = painterResource(id = R.drawable.ic_logo_lunaria),
-                                error = painterResource(id = R.drawable.ic_logo_lunaria),
-                                contentDescription = effectiveTrack.title,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .shadow(
+                                        elevation = 28.dp,
+                                        shape = RoundedCornerShape(28.dp),
+                                        spotColor = PrimaryGlow,
+                                        ambientColor = PrimaryGlow
+                                    )
+                                    .clip(RoundedCornerShape(28.dp))
+                                    .background(SurfaceDark)
+                                    .border(
+                                        width = 2.dp,
+                                        brush = Brush.linearGradient(
+                                            listOf(PrimaryGlow, SecondaryAccent)
+                                        ),
+                                        shape = RoundedCornerShape(28.dp)
+                                    )
+                                    .clickable { showDiscLyricsView = true },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                AsyncImage(
+                                    model = ImageRequest.Builder(context)
+                                        .data(effectiveTrack.albumArtUri ?: effectiveTrack.uri)
+                                        .crossfade(true)
+                                        .build(),
+                                    placeholder = painterResource(id = R.drawable.ic_logo_lunaria),
+                                    error = painterResource(id = R.drawable.ic_logo_lunaria),
+                                    contentDescription = effectiveTrack.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                            PcOutputArtBadge(
+                                modifier = Modifier
+                                    .padding(10.dp)
+                                    .size(36.dp)
                             )
                         }
 
@@ -567,7 +628,7 @@ fun NowPlayingScreen(
                                         Icon(
                                             imageVector = Icons.Default.Shuffle,
                                             contentDescription = "Shuffle",
-                                            tint = if (isShuffle) SecondaryAccent else MetallicText.copy(alpha = 0.85f),
+                                            tint = if (displayShuffle) SecondaryAccent else MetallicText.copy(alpha = 0.85f),
                                             modifier = Modifier.size(21.dp)
                                         )
                                     }
@@ -577,13 +638,13 @@ fun NowPlayingScreen(
                                         modifier = iconHaloModifier
                                     ) {
                                         Icon(
-                                            imageVector = if (repeatMode == 2) Icons.Default.RepeatOne else Icons.Default.Repeat,
-                                            contentDescription = when (repeatMode) {
+                                            imageVector = if (displayRepeat == 2) Icons.Default.RepeatOne else Icons.Default.Repeat,
+                                            contentDescription = when (displayRepeat) {
                                                 2 -> "Repeat One (Loop single track)"
                                                 1 -> "Repeat All (Loop album)"
                                                 else -> "Repeat Off (Stop after album)"
                                             },
-                                            tint = when (repeatMode) {
+                                            tint = when (displayRepeat) {
                                                 2 -> PrimaryGlow
                                                 1 -> SecondaryAccent
                                                 else -> MetallicText.copy(alpha = 0.55f)
@@ -714,6 +775,37 @@ fun NowPlayingScreen(
                                     fontWeight = FontWeight.Medium
                                 )
                             }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.VolumeDown,
+                                    contentDescription = null,
+                                    tint = MetallicMuted,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Slider(
+                                    value = displayVolume,
+                                    onValueChange = { PlaybackManager.setMasterVolume(it) },
+                                    colors = SliderDefaults.colors(
+                                        thumbColor = SecondaryAccent,
+                                        activeTrackColor = SecondaryAccent,
+                                        inactiveTrackColor = PrimaryGlow.copy(alpha = 0.25f)
+                                    ),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.VolumeUp,
+                                    contentDescription = null,
+                                    tint = MetallicMuted,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
 
                         // 6. Main Playback Controls
@@ -767,8 +859,8 @@ fun NowPlayingScreen(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                    contentDescription = if (isPlaying) "Pause" else "Play",
+                                    imageVector = if (displayIsPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                    contentDescription = if (displayIsPlaying) "Pause" else "Play",
                                     tint = Color.White,
                                     modifier = Modifier.size(38.dp)
                                 )
@@ -805,7 +897,7 @@ fun NowPlayingScreen(
                     // ==========================================
                     DiscAndLyricsView(
                         track = effectiveTrack,
-                        isPlaying = isPlaying,
+                        isPlaying = displayIsPlaying,
                         isOnlineTrack = currentOnlineTrack != null,
                         isOnlineSaved = isOnlineSaved,
                         onToggleBookmark = onToggleOnlineBookmark,

@@ -4,14 +4,24 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.lunaria.musicplayer.domain.model.AudioTrack
 import com.lunaria.musicplayer.online.model.OnlineTrack
+import com.lunaria.musicplayer.sync.PcRemoteManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -27,9 +37,14 @@ import kotlinx.coroutines.launch
  */
 object PlaybackManager {
 
+    private const val TAG = "LunariaPlayback"
+    private const val STREAM_USER_AGENT =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0"
+
     private var exoPlayer: ExoPlayer? = null
     private var appContext: Context? = null
     private val scope = CoroutineScope(Dispatchers.Main + Job())
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var progressJob: Job? = null
     private var lastVisualizerMediaId: String? = null
 
@@ -61,6 +76,9 @@ object PlaybackManager {
     private val _repeatMode = MutableStateFlow(1)
     val repeatMode: StateFlow<Int> = _repeatMode.asStateFlow()
 
+    private val _volume = MutableStateFlow(1.0f)
+    val volume: StateFlow<Float> = _volume.asStateFlow()
+
     fun getAudioSessionId(): Int = exoPlayer?.audioSessionId ?: 0
 
     private fun hasRecordAudioPermission(): Boolean {
@@ -83,8 +101,10 @@ object PlaybackManager {
         VisualizerManager.setPlaybackActive(exoPlayer?.isPlaying == true || _isPlaying.value)
     }
 
+    @androidx.annotation.OptIn(UnstableApi::class)
     fun initialize(context: Context) {
         appContext = context.applicationContext
+        PcRemoteManager.init(context)
         if (exoPlayer != null) return
 
         val audioAttributes = AudioAttributes.Builder()
@@ -92,7 +112,19 @@ object PlaybackManager {
             .setUsage(C.USAGE_MEDIA)
             .build()
 
+        val httpFactory = DefaultHttpDataSource.Factory()
+            .setUserAgent(STREAM_USER_AGENT)
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(20_000)
+            .setReadTimeoutMs(20_000)
+
+        val dataSourceFactory = DefaultDataSource.Factory(context.applicationContext, httpFactory)
+
         exoPlayer = ExoPlayer.Builder(context.applicationContext)
+            .setMediaSourceFactory(
+                DefaultMediaSourceFactory(context.applicationContext)
+                    .setDataSourceFactory(dataSourceFactory)
+            )
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
             .build().apply {
@@ -122,6 +154,11 @@ object PlaybackManager {
                             VisualizerManager.setPlaybackActive(false)
                             stopProgressUpdates()
                         }
+                    }
+
+                    override fun onPlayerError(error: PlaybackException) {
+                        Log.e(TAG, "ExoPlayer error: ${error.errorCodeName} ${error.message}", error)
+                        showToast("Couldn't play this stream: ${error.message ?: error.errorCodeName}")
                     }
 
                     override fun onPlaybackStateChanged(playbackState: Int) {
@@ -192,9 +229,60 @@ object PlaybackManager {
         player.play()
     }
 
-    fun playOnlineTrack(track: OnlineTrack, streamUrl: String) {
-        val player = exoPlayer ?: return
+    /**
+     * Surfaces an online track in the phone UI (Now Playing / mini-player) while
+     * audio is actually playing on Desktop. Does not start local ExoPlayer.
+     */
+    fun presentOnlineTrackForRemote(track: OnlineTrack) {
+        _currentOnlineTrack.value = track
+        val artworkUri = if (track.thumbnailUrl.isNotBlank()) Uri.parse(track.thumbnailUrl) else null
+        val audioTrack = AudioTrack(
+            id = track.videoId.hashCode().toLong(),
+            title = track.title,
+            artist = track.channel,
+            album = "YouTube Music",
+            duration = 0L,
+            uri = Uri.EMPTY,
+            albumArtUri = artworkUri,
+            folderName = "Desktop",
+            format = "STREAM",
+            bitrate = "PC",
+            sampleRate = "Desktop",
+        )
+        _playlist.value = listOf(audioTrack)
+        _currentIndex.value = 0
+        _currentTrack.value = audioTrack
+        exoPlayer?.pause()
+    }
 
+    fun playOnlineTrack(track: OnlineTrack, streamUrl: String) {
+        if (exoPlayer == null) {
+            appContext?.let { initialize(it) }
+        }
+        val player = exoPlayer
+        if (player == null) {
+            Log.e(TAG, "playOnlineTrack aborted: ExoPlayer is not initialized")
+            showToast("Player is not ready. Restart Lunaria and try again.")
+            return
+        }
+        if (PcRemoteManager.isActive.value) {
+            Log.i(TAG, "playOnlineTrack routing to Desktop for ${track.videoId}")
+            presentOnlineTrackForRemote(track)
+            val ctx = appContext
+            if (ctx != null) {
+                scope.launch {
+                    PcRemoteManager.playTrackOnPc(ctx, track)
+                }
+            }
+            return
+        }
+        if (streamUrl.isBlank() || !streamUrl.startsWith("http")) {
+            Log.e(TAG, "playOnlineTrack got invalid stream URL for ${track.videoId}: '$streamUrl'")
+            showToast("Couldn't play ${track.title}: invalid stream URL")
+            return
+        }
+
+        Log.i(TAG, "Starting local online playback for ${track.videoId} host=${Uri.parse(streamUrl).host}")
         _currentOnlineTrack.value = track
 
         // Automatically turn EQ OFF by default in online mode unless user manually enabled it during this session
@@ -237,8 +325,11 @@ object PlaybackManager {
             .setMediaMetadata(metadata)
             .build()
 
+        val localVolume = _volume.value.let { if (it <= 0.01f) 1.0f else it }
+        player.volume = localVolume
         player.setMediaItem(mediaItem, 0L)
         player.prepare()
+        player.playWhenReady = true
         player.play()
     }
 
@@ -246,7 +337,17 @@ object PlaybackManager {
         exoPlayer?.pause()
     }
 
+    private fun dispatchRemote(type: String, block: suspend (Context) -> Unit = { PcRemoteManager.sendSimple(it, type) }) {
+        if (!PcRemoteManager.isActive.value) return
+        val ctx = appContext ?: return
+        scope.launch { block(ctx) }
+    }
+
     fun togglePlayPause() {
+        if (PcRemoteManager.isActive.value) {
+            dispatchRemote("toggle")
+            return
+        }
         val player = exoPlayer ?: return
         if (player.isPlaying) {
             player.pause()
@@ -258,6 +359,10 @@ object PlaybackManager {
     }
 
     fun skipToNext() {
+        if (PcRemoteManager.isActive.value) {
+            dispatchRemote("next")
+            return
+        }
         val player = exoPlayer ?: return
         if (player.hasNextMediaItem()) {
             player.seekToNextMediaItem()
@@ -275,6 +380,10 @@ object PlaybackManager {
     }
 
     fun skipToPrevious() {
+        if (PcRemoteManager.isActive.value) {
+            dispatchRemote("prev")
+            return
+        }
         val player = exoPlayer ?: return
         if (player.currentPosition > 3000L) {
             player.seekTo(0)
@@ -292,30 +401,72 @@ object PlaybackManager {
     }
 
     fun seekTo(positionMs: Long) {
+        if (PcRemoteManager.isActive.value) {
+            val ctx = appContext
+            if (ctx != null) {
+                scope.launch { PcRemoteManager.seek(ctx, positionMs / 1000.0) }
+            }
+            return
+        }
         val player = exoPlayer ?: return
         player.seekTo(positionMs.coerceIn(0L, _durationMs.value))
         _currentPositionMs.value = positionMs
     }
 
     fun seekForward(deltaMs: Long = 10000L) {
+        if (PcRemoteManager.isActive.value) {
+            val ctx = appContext ?: return
+            val current = PcRemoteManager.remoteState.value?.positionSec ?: 0.0
+            scope.launch { PcRemoteManager.seek(ctx, current + deltaMs / 1000.0) }
+            return
+        }
         val player = exoPlayer ?: return
         val newPos = (player.currentPosition + deltaMs).coerceAtMost(player.duration)
         player.seekTo(newPos)
     }
 
     fun seekBackward(deltaMs: Long = 10000L) {
+        if (PcRemoteManager.isActive.value) {
+            val ctx = appContext ?: return
+            val current = PcRemoteManager.remoteState.value?.positionSec ?: 0.0
+            scope.launch { PcRemoteManager.seek(ctx, (current - deltaMs / 1000.0).coerceAtLeast(0.0)) }
+            return
+        }
         val player = exoPlayer ?: return
         val newPos = (player.currentPosition - deltaMs).coerceAtLeast(0L)
         player.seekTo(newPos)
     }
 
     fun toggleShuffle() {
+        if (PcRemoteManager.isActive.value) {
+            val ctx = appContext
+            val enabled = !_isShuffle.value
+            _isShuffle.value = enabled
+            if (ctx != null) {
+                scope.launch { PcRemoteManager.setShuffle(ctx, enabled) }
+            }
+            return
+        }
         val newShuffle = !_isShuffle.value
         _isShuffle.value = newShuffle
         exoPlayer?.shuffleModeEnabled = newShuffle
     }
 
     fun cycleRepeatMode() {
+        if (PcRemoteManager.isActive.value) {
+            val ctx = appContext
+            val nextMode = (_repeatMode.value + 1) % 3
+            _repeatMode.value = nextMode
+            val mode = when (nextMode) {
+                2 -> "one"
+                1 -> "all"
+                else -> "off"
+            }
+            if (ctx != null) {
+                scope.launch { PcRemoteManager.setRepeat(ctx, mode) }
+            }
+            return
+        }
         val nextMode = (_repeatMode.value + 1) % 3
         _repeatMode.value = nextMode
         exoPlayer?.repeatMode = when (nextMode) {
@@ -326,10 +477,26 @@ object PlaybackManager {
     }
 
     fun setMasterVolume(volume: Float) {
-        exoPlayer?.volume = volume.coerceIn(0.0f, 1.0f)
+        val v = volume.coerceIn(0.0f, 1.0f)
+        _volume.value = v
+        if (PcRemoteManager.isActive.value) {
+            val ctx = appContext
+            if (ctx != null) {
+                scope.launch { PcRemoteManager.setVolume(ctx, v) }
+            }
+            return
+        }
+        exoPlayer?.volume = v
     }
 
-    fun getMasterVolume(): Float = exoPlayer?.volume ?: 1.0f
+    fun getMasterVolume(): Float = _volume.value
+
+    private fun showToast(message: String) {
+        val ctx = appContext ?: return
+        mainHandler.post {
+            Toast.makeText(ctx, message, Toast.LENGTH_LONG).show()
+        }
+    }
 
     private fun startProgressUpdates() {
         progressJob?.cancel()

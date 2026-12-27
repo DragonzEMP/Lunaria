@@ -94,7 +94,16 @@ object YouTubeStreamExtractor {
     }
 
     suspend fun extractAudioStreamUrl(videoId: String): Result<String> {
-        return extractDownloadAudioStream(videoId).map { it.url }
+        Log.i(TAG, "Resolving playback stream for videoId=$videoId")
+        return extractDownloadAudioStream(videoId).map { extracted ->
+            Log.i(
+                TAG,
+                "Playback stream ready for $videoId: format=${extracted.formatName}, bitrate=${extracted.bitrate}, progressive=${extracted.isProgressive}, urlHost=${runCatching { Uri.parse(extracted.url).host }.getOrNull()}"
+            )
+            extracted.url
+        }.onFailure { error ->
+            Log.e(TAG, "Playback stream resolve failed for $videoId: ${error.message}", error)
+        }
     }
 
     /**
@@ -112,14 +121,24 @@ object YouTubeStreamExtractor {
 
                 val audioStreams = streamInfo.audioStreams
                 if (audioStreams.isNullOrEmpty()) {
+                    Log.e(TAG, "No audio streams available for $videoId")
                     return@withContext Result.failure(Exception("No audio streams available for this track"))
                 }
 
-                val validStreams = audioStreams.filter {
-                    !it.content.isNullOrBlank() || !it.url.isNullOrBlank()
+                // NewPipe Stream.getContent() is NOT always a URL. When isUrl=false, content is
+                // a DASH/SABR manifest payload. Feeding that to ExoPlayer fails silently.
+                val validStreams = audioStreams.filter { stream ->
+                    stream.isUrl && stream.content?.startsWith("http") == true
                 }
                 if (validStreams.isEmpty()) {
-                    return@withContext Result.failure(Exception("No valid audio stream URLs found"))
+                    val nonUrlCount = audioStreams.count { !it.isUrl }
+                    Log.e(
+                        TAG,
+                        "No playable HTTP audio URLs for $videoId (total=${audioStreams.size}, nonUrl=$nonUrlCount)"
+                    )
+                    return@withContext Result.failure(
+                        Exception("No playable audio stream URLs found for this track")
+                    )
                 }
 
                 val bestStream = validStreams.maxByOrNull { stream ->
@@ -137,8 +156,9 @@ object YouTubeStreamExtractor {
                     score
                 } ?: validStreams.first()
 
-                val streamUrl = bestStream.content?.ifBlank { null } ?: bestStream.url?.ifBlank { null }
-                if (streamUrl.isNullOrBlank()) {
+                val streamUrl = bestStream.content?.ifBlank { null }
+                if (streamUrl.isNullOrBlank() || !streamUrl.startsWith("http")) {
+                    Log.e(TAG, "Extracted stream URL is empty or not HTTP for $videoId")
                     return@withContext Result.failure(Exception("Extracted stream URL is empty or unavailable"))
                 }
 

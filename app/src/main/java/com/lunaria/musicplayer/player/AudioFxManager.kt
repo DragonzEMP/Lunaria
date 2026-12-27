@@ -153,6 +153,7 @@ object AudioFxManager {
         } catch (e: Exception) {
             Log.e(TAG, "Error toggling AudioFx state: ${e.message}")
         }
+        EqPreferences.persistFromAudioFx()
     }
 
     /**
@@ -168,6 +169,7 @@ object AudioFxManager {
         _bands.value = updatedBands
         _currentPreset.value = "Custom"
         pushUiBandsToHardware()
+        EqPreferences.persistFromAudioFx()
     }
 
     fun setBassBoost(strength: Int) {
@@ -202,6 +204,7 @@ object AudioFxManager {
         } catch (e: Exception) {
             Log.w(TAG, "Error updating LoudnessEnhancer: ${e.message}")
         }
+        EqPreferences.persistFromAudioFx()
     }
 
     /**
@@ -235,7 +238,38 @@ object AudioFxManager {
         }
         _bands.value = updated
         pushUiBandsToHardware()
+        EqPreferences.persistFromAudioFx()
     }
+
+  /** Restores EQ from DataStore on cold start (before audio session attach). */
+  fun restorePersistedState(
+    enabled: Boolean,
+    preset: String,
+    preampMb: Int,
+    bandsMb: List<Int>?,
+  ) {
+    _isEnabled.value = enabled
+    _preampGainMb.value = preampMb.coerceIn(0, 1000)
+    val mappedPreset = when (preset) {
+      "Vocal" -> "Vocal Boost"
+      else -> preset
+    }
+    if (bandsMb != null && bandsMb.size == TARGET_FREQUENCIES_HZ.size) {
+      _currentPreset.value = mappedPreset
+      _bands.value = TARGET_FREQUENCIES_HZ.mapIndexed { i, hz ->
+        val mb = bandsMb[i].coerceIn(minLevelMb, maxLevelMb)
+        EqBand(
+          index = i,
+          centerFreqHz = hz,
+          displayFrequency = TARGET_FREQUENCY_LABELS.getOrElse(i) { "${hz}Hz" },
+          levelMb = mb,
+          levelDb = mb / 100f,
+        )
+      }
+    } else {
+      applyPreset(mappedPreset)
+    }
+  }
 
     /**
      * Caches native hardware equalizer band frequencies from the Android DSP.

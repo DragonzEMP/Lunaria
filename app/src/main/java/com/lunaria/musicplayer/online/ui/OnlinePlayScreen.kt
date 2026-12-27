@@ -102,6 +102,10 @@ import com.lunaria.musicplayer.player.PlaybackManager
 import com.lunaria.musicplayer.ui.components.MiniPlayer
 import com.lunaria.musicplayer.ui.equalizer.EqualizerScreen
 import com.lunaria.musicplayer.ui.player.NowPlayingScreen
+import com.lunaria.musicplayer.sync.PcRemoteBanner
+import com.lunaria.musicplayer.sync.PcRemoteManager
+import com.lunaria.musicplayer.sync.PcRemoteToggleButton
+import com.lunaria.musicplayer.sync.SyncScreen
 import com.lunaria.musicplayer.ui.settings.SettingsScreen
 import com.lunaria.musicplayer.ui.theme.LocalThemeColors
 
@@ -144,6 +148,9 @@ fun OnlinePlayScreen(
     val downloadFeedback by AudioDownloadManager.feedbackEvent.collectAsState()
 
     val currentTrack by PlaybackManager.currentTrack.collectAsState()
+    val pcRemoteActive by PcRemoteManager.isActive.collectAsState()
+    val remotePlayback by PcRemoteManager.remoteState.collectAsState()
+    val showMiniPlayer = currentTrack != null || (pcRemoteActive && remotePlayback?.track != null)
 
     androidx.compose.runtime.LaunchedEffect(downloadFeedback?.id) {
         downloadFeedback?.let { event ->
@@ -156,11 +163,18 @@ fun OnlinePlayScreen(
         }
     }
 
+    androidx.compose.runtime.LaunchedEffect(extractionErrorMessage) {
+        extractionErrorMessage?.let { message ->
+            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+        }
+    }
+
     var trackForPlaylistDialog by remember { mutableStateOf<OnlineTrack?>(null) }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
     var isNowPlayingExpanded by remember { mutableStateOf(false) }
     var showEqualizerSheet by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
+    var showSyncScreen by remember { mutableStateOf(false) }
 
     // Disable EQ by default when entering Online Play mode unless user manually enabled it during this session
     androidx.compose.runtime.LaunchedEffect(Unit) {
@@ -171,12 +185,18 @@ fun OnlinePlayScreen(
         }
     }
 
-    BackHandler(enabled = isNowPlayingExpanded || showEqualizerSheet || showSettingsSheet) {
+    BackHandler(enabled = isNowPlayingExpanded || showEqualizerSheet || showSettingsSheet || showSyncScreen) {
         when {
+            showSyncScreen -> showSyncScreen = false
             showSettingsSheet -> showSettingsSheet = false
             showEqualizerSheet -> showEqualizerSheet = false
             else -> isNowPlayingExpanded = false
         }
+    }
+
+    if (showSyncScreen) {
+        SyncScreen(onBack = { showSyncScreen = false }, modifier = Modifier.fillMaxSize())
+        return
     }
 
     Box(
@@ -192,6 +212,8 @@ fun OnlinePlayScreen(
                 onOpenMenu = { showSettingsSheet = true },
                 themeColors = themeColors
             )
+
+            PcRemoteBanner()
 
             // Neon Audio Extraction Loading Banner
             AnimatedVisibility(
@@ -439,8 +461,8 @@ fun OnlinePlayScreen(
                 }
             }
 
-            // Persistent Mini-Player strip (visible when any track is playing/loaded in ExoPlayer)
-            if (currentTrack != null) {
+            // Persistent Mini-Player (local / stream or PC Remote session)
+            if (showMiniPlayer) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -551,6 +573,10 @@ fun OnlinePlayScreen(
                     showSettingsSheet = false
                     onSwitchMode()
                 },
+                onSyncDesktopClick = {
+                    showSettingsSheet = false
+                    showSyncScreen = true
+                },
                 onBackClick = {
                     showSettingsSheet = false
                 }
@@ -593,6 +619,7 @@ private fun OnlineTopBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            PcRemoteToggleButton()
             // Switch Mode Button
             Surface(
                 modifier = Modifier

@@ -1,6 +1,7 @@
 package com.lunaria.musicplayer.online.ui
 
 import android.app.Application
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.lunaria.musicplayer.online.AudioDownloadManager
@@ -10,6 +11,7 @@ import com.lunaria.musicplayer.online.YouTubeStreamExtractor
 import com.lunaria.musicplayer.online.model.OnlinePlaylist
 import com.lunaria.musicplayer.online.model.OnlineTrack
 import com.lunaria.musicplayer.player.PlaybackManager
+import com.lunaria.musicplayer.sync.PcRemoteManager
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -499,6 +501,18 @@ class OnlineViewModel(application: Application) : AndroidViewModel(application) 
     // Audio stream extraction and playback routing via PlaybackManager
     fun playTrack(track: OnlineTrack) {
         viewModelScope.launch {
+            val remote = PcRemoteManager.isActive.value
+            Log.i(TAG, "playTrack tap videoId=${track.videoId} title=${track.title} pcRemote=$remote")
+            if (remote) {
+                PlaybackManager.presentOnlineTrackForRemote(track)
+                val remoteResult = PcRemoteManager.playTrackOnPc(getApplication(), track)
+                remoteResult.onFailure { error ->
+                    val message = error.message ?: "Desktop unreachable"
+                    Log.e(TAG, "PC remote play failed: $message", error)
+                    _extractionErrorMessage.value = message
+                }
+                return@launch
+            }
             _isExtracting.value = true
             _extractingTrackTitle.value = track.title
             _extractionErrorMessage.value = null
@@ -507,10 +521,23 @@ class OnlineViewModel(application: Application) : AndroidViewModel(application) 
             _isExtracting.value = false
 
             result.onSuccess { streamUrl ->
+                if (streamUrl.isBlank() || !streamUrl.startsWith("http")) {
+                    val message = "Failed to extract a playable stream for ${track.title}"
+                    Log.e(TAG, "$message url='$streamUrl'")
+                    _extractionErrorMessage.value = message
+                    return@onSuccess
+                }
+                Log.i(TAG, "Extracted stream for ${track.videoId}; starting ExoPlayer")
                 PlaybackManager.playOnlineTrack(track, streamUrl)
             }.onFailure { error ->
-                _extractionErrorMessage.value = error.message ?: "Failed to extract audio stream for ${track.title}"
+                val message = error.message ?: "Failed to extract audio stream for ${track.title}"
+                Log.e(TAG, "Online play extraction failed for ${track.videoId}: $message", error)
+                _extractionErrorMessage.value = message
             }
         }
+    }
+
+    companion object {
+        private const val TAG = "LunariaOnlinePlay"
     }
 }

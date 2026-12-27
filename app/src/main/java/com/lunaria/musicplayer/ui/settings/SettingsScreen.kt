@@ -1,5 +1,7 @@
 package com.lunaria.musicplayer.ui.settings
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,6 +31,7 @@ import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Waves
 import androidx.compose.material3.Button
@@ -45,6 +48,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -68,16 +72,20 @@ import com.lunaria.musicplayer.ui.theme.SurfaceDark
 import com.lunaria.musicplayer.ui.theme.SurfaceVariantDark
 import com.lunaria.musicplayer.ui.theme.ThemeManager
 
+private const val CREATOR_PORTFOLIO_URL = "https://portfolio-mu-swart-alhbvk5tux.vercel.app/"
+
 @Composable
 fun SettingsScreen(
     onRescanClick: () -> Unit = {},
     onSwitchMode: (() -> Unit)? = null,
+    onSyncDesktopClick: (() -> Unit)? = null,
     onBackClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val currentTheme by ThemeManager.currentTheme.collectAsState()
     val currentVisualizerStyle by ThemeManager.visualizerStyle.collectAsState()
     val themeColors = LocalThemeColors.current
+    val context = LocalContext.current
     var horizontalDragOffset by remember { mutableFloatStateOf(0f) }
 
     Box(
@@ -318,6 +326,44 @@ fun SettingsScreen(
                 }
             }
 
+            item {
+                SettingsSectionHeader(title = "SYNC WITH DESKTOP", icon = Icons.Default.Sync)
+                Spacer(modifier = Modifier.height(10.dp))
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable(enabled = onSyncDesktopClick != null) { onSyncDesktopClick?.invoke() },
+                    color = SurfaceDark.copy(alpha = 0.7f),
+                    shape = RoundedCornerShape(16.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Wi‑Fi Sync",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MetallicText,
+                            )
+                            Text(
+                                text = "Pair with Lunaria Desktop on the same network",
+                                fontSize = 12.sp,
+                                color = MetallicMuted,
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Default.Sync,
+                            contentDescription = null,
+                            tint = themeColors.secondaryAccent,
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+
             // Section 3: About
             item {
                 SettingsSectionHeader(title = "ABOUT LUNARIA", icon = Icons.Default.Info)
@@ -353,6 +399,17 @@ fun SettingsScreen(
                             text = "© 2026 DRAGONzEMP. ALL RIGHTS RESERVED.",
                             color = CopyrightColor,
                             fontSize = 10.sp
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = "Created by DRAGONzEMP / Portfolio",
+                            color = themeColors.secondaryAccent,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.clickable {
+                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(CREATOR_PORTFOLIO_URL))
+                                context.startActivity(intent)
+                            }
                         )
                     }
                 }

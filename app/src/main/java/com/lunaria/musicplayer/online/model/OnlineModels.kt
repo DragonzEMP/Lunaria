@@ -10,5 +10,6 @@ data class OnlineTrack(
 data class OnlinePlaylist(
     val id: String,
     val name: String,
+    val updatedAt: String? = null,
     val tracks: List<OnlineTrack> = emptyList()
 )

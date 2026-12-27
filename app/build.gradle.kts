@@ -12,8 +12,8 @@ android {
         applicationId = "com.lunaria.musicplayer"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "2.8"
+        versionCode = 13
+        versionName = "3.0.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -96,6 +96,12 @@ dependencies {
 
     // Coil Image Loading for Music Album Art
     implementation("io.coil-kt:coil-compose:2.7.0")
+
+    // CameraX + ZXing for Wi‑Fi Sync QR pairing (arm64, no Play Services)
+    implementation("androidx.camera:camera-camera2:1.4.1")
+    implementation("androidx.camera:camera-lifecycle:1.4.1")
+    implementation("androidx.camera:camera-view:1.4.1")
+    implementation("com.google.zxing:core:3.5.3")
 
     // Stream Extraction & Networking
     implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.27.1")

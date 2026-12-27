@@ -66,3 +66,11 @@ Thumbs.db
 
 # Misc / Scratch
 scratch/
+
+# Cursor IDE
+.cursor/
+
+# Lunaria Desktop (Tauri) build artifacts
+Desktop/node_modules/
+Desktop/dist/
+Desktop/src-tauri/target/

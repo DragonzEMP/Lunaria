@@ -11,7 +11,9 @@ import com.google.gson.reflect.TypeToken
 import com.lunaria.musicplayer.online.model.OnlinePlaylist
 import com.lunaria.musicplayer.online.model.OnlineTrack
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
+import java.time.Instant
 import java.util.UUID
 
 val Context.onlineDataStore: DataStore<Preferences> by preferencesDataStore(name = "lunaria_online_prefs")
@@ -166,7 +168,14 @@ class OnlineRepository(private val context: Context) {
                 mutableListOf()
             }
 
-            currentList.add(OnlinePlaylist(id = newId, name = trimmed.ifEmpty { "New Playlist" }, tracks = emptyList()))
+            currentList.add(
+                OnlinePlaylist(
+                    id = newId,
+                    name = trimmed.ifEmpty { "New Playlist" },
+                    updatedAt = Instant.now().toString(),
+                    tracks = emptyList(),
+                ),
+            )
             prefs[keyPlaylists] = gson.toJson(currentList)
         }
         return newId
@@ -201,7 +210,7 @@ class OnlineRepository(private val context: Context) {
                 // Prevent duplicate in same playlist
                 val updatedTracks = target.tracks.filter { it.videoId != track.videoId }.toMutableList()
                 updatedTracks.add(track)
-                currentList[index] = target.copy(tracks = updatedTracks)
+                currentList[index] = target.copy(tracks = updatedTracks, updatedAt = Instant.now().toString())
                 prefs[keyPlaylists] = gson.toJson(currentList)
             }
         }
@@ -220,9 +229,53 @@ class OnlineRepository(private val context: Context) {
             if (index != -1) {
                 val target = currentList[index]
                 val updatedTracks = target.tracks.filter { it.videoId != videoId }
-                currentList[index] = target.copy(tracks = updatedTracks)
+                currentList[index] = target.copy(tracks = updatedTracks, updatedAt = Instant.now().toString())
                 prefs[keyPlaylists] = gson.toJson(currentList)
             }
         }
+    }
+
+    suspend fun applySyncOnline(online: com.lunaria.musicplayer.sync.SyncOnline) {
+        context.onlineDataStore.edit { prefs ->
+            prefs[keySearchHistory] = gson.toJson(online.searchHistory)
+            prefs[keySavedTracks] = gson.toJson(
+                online.savedTracks.map {
+                    OnlineTrack(it.videoId, it.title, it.channel, it.thumbnailUrl)
+                },
+            )
+            prefs[keyPlaylists] = gson.toJson(
+                online.playlists.map {
+                    OnlinePlaylist(it.id, it.name, it.updatedAt, it.tracks.map { t ->
+                        OnlineTrack(t.videoId, t.title, t.channel, t.thumbnailUrl)
+                    })
+                },
+            )
+        }
+    }
+
+    suspend fun snapshotForSync(): Triple<List<String>, List<OnlineTrack>, List<OnlinePlaylist>> {
+        val prefs = context.onlineDataStore.data.firstOrNull() ?: return Triple(emptyList(), emptyList(), emptyList())
+        val history = prefs[keySearchHistory]?.let {
+            try {
+                gson.fromJson<List<String>>(it, listStringType) ?: emptyList()
+            } catch (_: Exception) {
+                emptyList()
+            }
+        } ?: emptyList()
+        val saved = prefs[keySavedTracks]?.let {
+            try {
+                gson.fromJson<List<OnlineTrack>>(it, trackListType) ?: emptyList()
+            } catch (_: Exception) {
+                emptyList()
+            }
+        } ?: emptyList()
+        val playlists = prefs[keyPlaylists]?.let {
+            try {
+                gson.fromJson<List<OnlinePlaylist>>(it, playlistListType) ?: emptyList()
+            } catch (_: Exception) {
+                emptyList()
+            }
+        } ?: emptyList()
+        return Triple(history, saved, playlists)
     }
 }

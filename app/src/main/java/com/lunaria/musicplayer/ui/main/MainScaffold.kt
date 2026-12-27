@@ -52,9 +52,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lunaria.musicplayer.player.PlaybackManager
+import com.lunaria.musicplayer.sync.PcRemoteManager
 import com.lunaria.musicplayer.ui.components.MiniPlayer
 import com.lunaria.musicplayer.ui.equalizer.EqualizerScreen
 import com.lunaria.musicplayer.ui.library.LibraryScreen
+import com.lunaria.musicplayer.sync.SyncScreen
 import com.lunaria.musicplayer.ui.settings.SettingsScreen
 import com.lunaria.musicplayer.ui.player.NowPlayingScreen
 import com.lunaria.musicplayer.ui.theme.BackgroundDark
@@ -81,8 +83,12 @@ fun MainScaffold(
     var previousTab by remember { mutableStateOf(MainTab.Library) }
     var slideDirection by remember { mutableIntStateOf(1) } // 1: slide from right, -1: slide from left
     var isNowPlayingExpanded by remember { mutableStateOf(false) }
+    var showSyncScreen by remember { mutableStateOf(false) }
 
     val currentTrack by PlaybackManager.currentTrack.collectAsState()
+    val pcRemoteActive by PcRemoteManager.isActive.collectAsState()
+    val remotePlayback by PcRemoteManager.remoteState.collectAsState()
+    val showMiniPlayer = currentTrack != null || (pcRemoteActive && remotePlayback?.track != null)
 
     fun navigateToTab(newTab: MainTab, direction: Int? = null) {
         if (newTab != selectedTab) {
@@ -97,6 +103,11 @@ fun MainScaffold(
         val targetTab = if (previousTab != MainTab.Equalizer) previousTab else MainTab.Library
         slideDirection = -1
         selectedTab = targetTab
+    }
+
+    if (showSyncScreen) {
+        SyncScreen(onBack = { showSyncScreen = false }, modifier = Modifier.fillMaxSize())
+        return
     }
 
     Box(
@@ -146,7 +157,10 @@ fun MainScaffold(
                             SearchPlaceholderView()
                         }
                         MainTab.Menu -> {
-                            SettingsScreen(onSwitchMode = onSwitchMode)
+                            SettingsScreen(
+                                onSwitchMode = onSwitchMode,
+                                onSyncDesktopClick = { showSyncScreen = true },
+                            )
                         }
                     }
                 }
@@ -159,8 +173,8 @@ fun MainScaffold(
                     .background(BackgroundDark)
                     .navigationBarsPadding()
             ) {
-                // Persistent Mini-Player strip (only visible when a track is loaded/playing)
-                if (currentTrack != null) {
+                // Persistent Mini-Player (local track or PC Remote session)
+                if (showMiniPlayer) {
                     MiniPlayer(
                         onClick = { isNowPlayingExpanded = true }
                     )

@@ -60,6 +60,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.core.content.ContextCompat
 import com.lunaria.musicplayer.online.ui.OnlinePlayScreen
 import com.lunaria.musicplayer.player.AudioFxManager
+import com.lunaria.musicplayer.player.EqPreferences
 import com.lunaria.musicplayer.player.PlaybackManager
 import com.lunaria.musicplayer.player.VisualizerManager
 import com.lunaria.musicplayer.ui.main.MainScaffold
@@ -90,6 +91,7 @@ class MainActivity : ComponentActivity() {
 
         // Initialize theme preferences and audio engine
         ThemeManager.initialize(this)
+        EqPreferences.initialize(this)
         PlaybackManager.initialize(this)
 
         setContent {
