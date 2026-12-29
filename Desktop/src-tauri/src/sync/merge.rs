@@ -72,6 +72,30 @@ fn merge_playlists(a: &[Value], b: &[Value]) -> Vec<Value> {
     vals
 }
 
+fn played_at(v: &Value) -> i64 {
+    v.get("playedAt")
+        .and_then(|x| x.as_str())
+        .map(parse_time)
+        .unwrap_or(0)
+}
+
+/// Merge by videoId, keep newest playedAt, sort desc, cap at 20.
+fn merge_recent_plays(a: &[Value], b: &[Value]) -> Vec<Value> {
+    let mut map: std::collections::HashMap<String, Value> = std::collections::HashMap::new();
+    for v in a.iter().chain(b.iter()) {
+        let Some(id) = v.get("videoId").and_then(|x| x.as_str()) else { continue };
+        let at = played_at(v);
+        let prev_at = map.get(id).map(played_at).unwrap_or(-1);
+        if at >= prev_at {
+            map.insert(id.to_string(), v.clone());
+        }
+    }
+    let mut vals: Vec<Value> = map.into_values().collect();
+    vals.sort_by_key(|p| std::cmp::Reverse(played_at(p)));
+    vals.truncate(20);
+    vals
+}
+
 fn merge_roots(a: &[Value], b: &[Value]) -> Vec<Value> {
     let mut seen = std::collections::HashSet::new();
     let mut out = Vec::new();
@@ -163,6 +187,10 @@ pub fn merge_sync_documents(local: &Value, remote: &Value) -> Value {
             "playlists": merge_playlists(
                 local.get("online").and_then(|o| o.get("playlists")).and_then(|x| x.as_array()).map(|s| s.as_slice()).unwrap_or(&[]),
                 remote.get("online").and_then(|o| o.get("playlists")).and_then(|x| x.as_array()).map(|s| s.as_slice()).unwrap_or(&[])
+            ),
+            "recentPlays": merge_recent_plays(
+                local.get("online").and_then(|o| o.get("recentPlays")).and_then(|x| x.as_array()).map(|s| s.as_slice()).unwrap_or(&[]),
+                remote.get("online").and_then(|o| o.get("recentPlays")).and_then(|x| x.as_array()).map(|s| s.as_slice()).unwrap_or(&[])
             ),
         },
         "localBookmarks": {

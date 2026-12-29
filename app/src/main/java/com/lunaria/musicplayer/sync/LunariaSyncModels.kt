@@ -41,6 +41,14 @@ data class SyncOnlineTrack(
     @SerializedName("thumbnailUrl") val thumbnailUrl: String,
 )
 
+data class SyncRecentPlay(
+    @SerializedName("videoId") val videoId: String,
+    @SerializedName("title") val title: String,
+    @SerializedName("channel") val channel: String,
+    @SerializedName("thumbnailUrl") val thumbnailUrl: String,
+    @SerializedName("playedAt") val playedAt: String = "",
+)
+
 data class SyncPlaylist(
     @SerializedName("id") val id: String,
     @SerializedName("name") val name: String,
@@ -52,6 +60,7 @@ data class SyncOnline(
     @SerializedName("searchHistory") val searchHistory: List<String> = emptyList(),
     @SerializedName("savedTracks") val savedTracks: List<SyncOnlineTrack> = emptyList(),
     @SerializedName("playlists") val playlists: List<SyncPlaylist> = emptyList(),
+    @SerializedName("recentPlays") val recentPlays: List<SyncRecentPlay> = emptyList(),
 )
 
 data class SyncLocalBookmarks(

@@ -21,6 +21,8 @@ function syncFingerprint(s: ReturnType<typeof useAppStore.getState>): string {
     s.savedOnline.length,
     s.playlists.length,
     s.searchHistory.length,
+    s.recentPlays.length,
+    s.recentPlays[0]?.videoId ?? "",
     s.playlists.map((p) => `${p.id}:${p.updatedAt}:${p.tracks.length}`).join(","),
     s.savedOnline.map((t) => t.id).join(","),
   ].join("|");

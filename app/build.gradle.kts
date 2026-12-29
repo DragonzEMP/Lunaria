@@ -12,8 +12,8 @@ android {
         applicationId = "com.lunaria.musicplayer"
         minSdk = 26
         targetSdk = 35
-        versionCode = 13
-        versionName = "3.0.2"
+        versionCode = 16
+        versionName = "3.1.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

@@ -1,7 +1,9 @@
-import { memo } from "react";
+import { resolveActiveLyric } from "@lunaria/core";
+import { memo, useMemo } from "react";
 import { GripVertical, ListMusic, Mic2, X } from "lucide-react";
 import { useAppStore } from "../../store/useAppStore";
 import { formatDuration } from "../../utils/format";
+import { LyricsOffsetBar, lyricsTrackKey } from "../ui/LyricsOffsetBar";
 import { EqBars } from "../ui/OnlineUi";
 import { ShimmerLyrics } from "../ui/Shimmer";
 
@@ -127,26 +129,38 @@ function LyricsPanel() {
   const lyricsSynced = useAppStore((s) => s.lyricsSynced);
   const lyricsLoading = useAppStore((s) => s.lyricsLoading);
   const seekToLyric = useAppStore((s) => s.seekToLyric);
+  const track = useAppStore((s) => s.currentTrack);
+  const offsets = useAppStore((s) => s.lyricsOffsetByTrack);
+  const globalOffset = useAppStore((s) => s.lyricsOffsetMs);
+  const trackKey = lyricsTrackKey(track?.source, track?.ref);
+  const offsetMs = trackKey && trackKey in offsets ? offsets[trackKey] : globalOffset;
+
+  const active = useMemo(() => {
+    if (!lyricsSynced || demoLyrics.length === 0) return { index: -1, instrumental: false };
+    return resolveActiveLyric(demoLyrics, playbackTime * 1000 + offsetMs);
+  }, [demoLyrics, lyricsSynced, playbackTime, offsetMs]);
 
   return (
     <div className="lunaria-scroll flex-1 overflow-auto p-4">
-      <p className="mb-3 text-xs text-[var(--lunaria-text-muted)]">
+      <p className="mb-1 text-xs text-[var(--lunaria-text-muted)]">
         {lyricsLoading ? "Loading from LRCLIB…" : lyricsSynced ? "LRCLIB synced lyrics" : "Plain lyrics"}
       </p>
+      <LyricsOffsetBar trackKey={trackKey} />
       {lyricsLoading ? (
         <ShimmerLyrics />
       ) : (
         <ul className="space-y-3">
-          {demoLyrics.map((line) => {
-            const active = playbackTime * 1000 >= line.timeMs && playbackTime * 1000 < line.timeMs + 8000;
+          {demoLyrics.map((line, i) => {
+            const isActive = lyricsSynced && i === active.index && !active.instrumental;
+            const label = line.instrumental || !line.text.trim() ? "♪" : line.text;
             return (
-              <li key={line.timeMs}>
+              <li key={`${line.timeMs}-${i}`}>
                 <button
                   type="button"
-                  onClick={() => seekToLyric(line.timeMs)}
-                  className={`text-left text-sm transition ${active ? "text-xl font-bold text-[var(--lunaria-secondary)]" : "text-[var(--lunaria-text-muted)] hover:text-[var(--lunaria-text)]"}`}
+                  onClick={() => seekToLyric(Math.max(0, line.timeMs - offsetMs))}
+                  className={`text-left text-sm transition ${isActive ? "text-xl font-bold text-[var(--lunaria-secondary)]" : "text-[var(--lunaria-text-muted)] hover:text-[var(--lunaria-text)]"}`}
                 >
-                  {line.text}
+                  {label}
                 </button>
               </li>
             );

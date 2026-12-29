@@ -10,6 +10,7 @@ import com.lunaria.musicplayer.online.YouTubeSearchService
 import com.lunaria.musicplayer.online.YouTubeStreamExtractor
 import com.lunaria.musicplayer.online.model.OnlinePlaylist
 import com.lunaria.musicplayer.online.model.OnlineTrack
+import com.lunaria.musicplayer.online.model.RecentPlay
 import com.lunaria.musicplayer.player.PlaybackManager
 import com.lunaria.musicplayer.sync.PcRemoteManager
 import kotlinx.coroutines.Job
@@ -29,6 +30,16 @@ enum class OnlineTab(val title: String) {
     SEARCH("Search"),
     SAVED("Saved"),
     PLAYLISTS("Playlists")
+}
+
+enum class HomeMood(val label: String, val suffix: String, val trendingQuery: String) {
+    ALL("All", "", "trending music this week"),
+    SYNTHWAVE("Synthwave", " synthwave mix", "synthwave retrowave mix"),
+    LOFI("Lo-Fi", " lo-fi chill", "lo-fi hip hop beats"),
+    BANGLA("Bangla", " bangla song", "bangla hits mix"),
+    HINDI("Hindi", " hindi song", "bollywood hits mix"),
+    OST("OST", " game ost", "best game ost mix"),
+    GAMING("Gaming", " gaming music", "gaming music mix"),
 }
 
 class OnlineViewModel(application: Application) : AndroidViewModel(application) {
@@ -68,6 +79,12 @@ class OnlineViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _tasteSectionTracks = MutableStateFlow<List<OnlineTrack>>(emptyList())
     val tasteSectionTracks: StateFlow<List<OnlineTrack>> = _tasteSectionTracks.asStateFlow()
+
+    private val _trendingTracks = MutableStateFlow<List<OnlineTrack>>(emptyList())
+    val trendingTracks: StateFlow<List<OnlineTrack>> = _trendingTracks.asStateFlow()
+
+    private val _homeMood = MutableStateFlow(HomeMood.ALL)
+    val homeMood: StateFlow<HomeMood> = _homeMood.asStateFlow()
 
     private var hasLoadedHomeFeed = false
     private val homeSeenVideoIds = mutableSetOf<String>()
@@ -116,69 +133,143 @@ class OnlineViewModel(application: Application) : AndroidViewModel(application) 
     val playlists: StateFlow<List<OnlinePlaylist>> = repository.playlists
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val recentPlays: StateFlow<List<RecentPlay>> = repository.recentPlays
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     init {
         viewModelScope.launch {
-            combine(repository.searchHistory, repository.savedTracks) { hist, saved ->
-                hist to saved
-            }.collect { (hist, saved) ->
-                if (!hasLoadedHomeFeed && (hist.isNotEmpty() || saved.isNotEmpty())) {
+            combine(
+                repository.searchHistory,
+                repository.savedTracks,
+                repository.playlists,
+                repository.recentPlays,
+            ) { hist, saved, lists, recents ->
+                Quad(hist, saved, lists, recents)
+            }.collect { snap ->
+                if (!hasLoadedHomeFeed) {
                     loadHomeFeed(
-                        historySnapshot = hist,
-                        savedSnapshot = saved,
-                        forceRefresh = false
+                        historySnapshot = snap.a,
+                        savedSnapshot = snap.b,
+                        playlistsSnapshot = snap.c,
+                        recentSnapshot = snap.d,
+                        forceRefresh = false,
                     )
                 }
             }
         }
     }
 
+    private data class Quad<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
+
     private data class SeedSource(
         val label: String,
         val artistHint: String? = null,
-        val isFromHistory: Boolean
+        val isFromHistory: Boolean,
+        val kind: String = "search",
     )
 
+    private fun artistHintFrom(raw: String): String? {
+        val cleaned = raw.replace(Regex("""\s*-\s*Topic$""", RegexOption.IGNORE_CASE), "").trim()
+        return cleaned.takeIf { it.isNotEmpty() && !it.equals("YouTube", true) }
+    }
+
+    private fun recentToTrack(play: RecentPlay): OnlineTrack {
+        return OnlineTrack(play.videoId, play.title, play.channel, play.thumbnailUrl)
+    }
+
+    /** Same seed strategy as Desktop `homeFeed.ts` `buildSeedPool`. */
     private fun buildSeedPool(
         historySnapshot: List<String>,
-        savedSnapshot: List<OnlineTrack>
+        savedSnapshot: List<OnlineTrack>,
+        playlistsSnapshot: List<OnlinePlaylist>,
+        recentSnapshot: List<RecentPlay>,
     ): List<SeedSource> {
         val seeds = mutableListOf<SeedSource>()
         val seenLabels = mutableSetOf<String>()
 
-        historySnapshot.take(10).forEach { raw ->
-            val clean = raw.trim()
-            if (clean.isNotEmpty() && seenLabels.add(clean.lowercase())) {
-                seeds.add(SeedSource(label = clean, artistHint = null, isFromHistory = true))
-            }
+        fun push(seed: SeedSource) {
+            val key = seed.label.lowercase()
+            if (seed.label.isNotEmpty() && seenLabels.add(key)) seeds.add(seed)
         }
 
-        savedSnapshot.take(5).forEach { track ->
-            val cleanTitle = cleanTrackSeed(track.title)
-            val cleanArtist = track.channel
-                .replace(Regex("""\s*-\s*Topic$""", RegexOption.IGNORE_CASE), "")
-                .trim()
-            if (cleanTitle.isNotEmpty() && seenLabels.add(cleanTitle.lowercase())) {
-                seeds.add(
-                    SeedSource(
-                        label = cleanTitle,
-                        artistHint = cleanArtist.takeIf { it.isNotEmpty() && !it.equals("YouTube", true) },
-                        isFromHistory = false
-                    )
-                )
-            }
+        historySnapshot.take(15).forEach { raw ->
+            val clean = raw.trim()
+            if (clean.isNotEmpty()) push(SeedSource(label = clean, isFromHistory = true, kind = "search"))
+        }
+
+        savedSnapshot.take(10).forEach { track ->
+            push(
+                SeedSource(
+                    label = cleanTrackSeed(track.title),
+                    artistHint = artistHintFrom(track.channel),
+                    isFromHistory = false,
+                    kind = "saved",
+                ),
+            )
+        }
+
+        val playlistTracks = playlistsSnapshot.flatMap { it.tracks }
+        playlistTracks.take(12).forEach { track ->
+            push(
+                SeedSource(
+                    label = cleanTrackSeed(track.title),
+                    artistHint = artistHintFrom(track.channel),
+                    isFromHistory = false,
+                    kind = "playlist",
+                ),
+            )
+        }
+
+        recentSnapshot.take(12).forEach { play ->
+            push(
+                SeedSource(
+                    label = cleanTrackSeed(play.title),
+                    artistHint = artistHintFrom(play.channel),
+                    isFromHistory = false,
+                    kind = "recent",
+                ),
+            )
+        }
+
+        val artistCounts = mutableMapOf<String, Int>()
+        fun bump(name: String?) {
+            val n = name?.lowercase() ?: return
+            artistCounts[n] = (artistCounts[n] ?: 0) + 1
+        }
+        savedSnapshot.forEach { bump(artistHintFrom(it.channel)) }
+        playlistTracks.forEach { bump(artistHintFrom(it.channel)) }
+        recentSnapshot.forEach { bump(artistHintFrom(it.channel)) }
+        artistCounts.entries.sortedByDescending { it.value }.take(6).forEach { (artist, _) ->
+            push(SeedSource(label = artist, artistHint = artist, isFromHistory = false, kind = "artist"))
         }
 
         return seeds
     }
 
+    fun setHomeMood(mood: HomeMood) {
+        if (_homeMood.value == mood) return
+        _homeMood.value = mood
+        loadHomeFeed(
+            historySnapshot = searchHistory.value,
+            savedSnapshot = savedTracks.value,
+            playlistsSnapshot = playlists.value,
+            recentSnapshot = recentPlays.value,
+            forceRefresh = true,
+        )
+    }
+
+    fun recordRecentPlay(track: OnlineTrack) {
+        viewModelScope.launch { repository.recordRecentPlay(track) }
+    }
+
     private fun buildVariedQueries(seeds: List<SeedSource>, desiredCount: Int): List<Pair<SeedSource, String>> {
         val variations = listOf<(SeedSource) -> String>(
-            { "${it.label} official audio" },
-            { "${it.label} remix" },
+            { "${it.artistHint ?: it.label} official audio" },
+            { "${it.artistHint ?: it.label} mix" },
             { "${it.artistHint ?: it.label} best songs" },
             { "${it.label} vibe" },
-            { "${it.label} mix" },
-            { "${it.label} acoustic" }
+            { "${it.label} similar songs" },
+            { "${it.label} acoustic" },
         )
 
         val chosen = mutableListOf<Pair<SeedSource, String>>()
@@ -208,26 +299,28 @@ class OnlineViewModel(application: Application) : AndroidViewModel(application) 
         loadHomeFeed(
             historySnapshot = searchHistory.value,
             savedSnapshot = savedTracks.value,
-            forceRefresh = true
+            playlistsSnapshot = playlists.value,
+            recentSnapshot = recentPlays.value,
+            forceRefresh = true,
         )
     }
 
     private fun loadHomeFeed(
         historySnapshot: List<String>,
         savedSnapshot: List<OnlineTrack>,
-        forceRefresh: Boolean
+        playlistsSnapshot: List<OnlinePlaylist> = playlists.value,
+        recentSnapshot: List<RecentPlay> = recentPlays.value,
+        forceRefresh: Boolean,
     ) {
         if (hasLoadedHomeFeed && !forceRefresh) return
         if (_isHomeLoading.value) return
 
-        val seedPool = buildSeedPool(historySnapshot, savedSnapshot)
-        if (seedPool.isEmpty()) {
-            _quickPicks.value = emptyList()
-            _seedSectionQuery.value = null
-            _seedSectionTracks.value = emptyList()
-            _tasteSectionTracks.value = emptyList()
-            _canLoadMoreHome.value = false
-            return
+        val seedPool = buildSeedPool(historySnapshot, savedSnapshot, playlistsSnapshot, recentSnapshot)
+        val jumpSeen = mutableSetOf<String>()
+        val jumpBack = mutableListOf<OnlineTrack>()
+        for (item in recentSnapshot.map { recentToTrack(it) } + savedSnapshot + playlistsSnapshot.flatMap { it.tracks }) {
+            if (jumpSeen.add(item.videoId)) jumpBack.add(item)
+            if (jumpBack.size >= 12) break
         }
 
         hasLoadedHomeFeed = true
@@ -238,61 +331,70 @@ class OnlineViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             _isHomeLoading.value = true
             _homeErrorMessage.value = null
+            _quickPicks.value = jumpBack
 
-            val historySeeds = seedPool.filter { it.isFromHistory }
-            val featuredSeed = (historySeeds.ifEmpty { seedPool }).shuffled().first()
-            val queryBatch = buildVariedQueries(seedPool, desiredCount = 3)
+            val mood = _homeMood.value
+            val suffix = mood.suffix
+            val featuredSeed = seedPool.firstOrNull { it.kind == "recent" || it.kind == "saved" || it.kind == "artist" }
+                ?: seedPool.firstOrNull { it.isFromHistory }
+                ?: seedPool.firstOrNull()
+            val queryBatch = buildVariedQueries(seedPool.ifEmpty {
+                listOf(SeedSource("music", isFromHistory = false, kind = "search"))
+            }, desiredCount = 5)
+
+            val jobs = mutableListOf<Pair<String, String>>()
+            queryBatch.take(2).forEach { (_, q) -> jobs.add("because" to "$q$suffix") }
+            queryBatch.drop(2).take(2).forEach { (_, q) -> jobs.add("taste" to "$q$suffix") }
+            jobs.add("trending" to mood.trendingQuery)
+            queryBatch.getOrNull(4)?.let { (_, q) -> jobs.add("taste" to "$q$suffix") }
+            if (jobs.size < 5) jobs.add("trending" to "chill synthwave music")
 
             try {
-                val results = queryBatch.map { (seed, searchQuery) ->
-                    async {
-                        seed to searchService.searchMusic(searchQuery)
-                    }
+                val results = jobs.map { (bucket, query) ->
+                    async { Triple(bucket, query, searchService.searchMusic(query)) }
                 }.awaitAll()
 
-                val buckets = mutableListOf<List<OnlineTrack>>()
-                var featuredTracks: List<OnlineTrack> = emptyList()
+                val becauseBuckets = mutableListOf<List<OnlineTrack>>()
+                val tasteBuckets = mutableListOf<List<OnlineTrack>>()
+                val trendingBuckets = mutableListOf<List<OnlineTrack>>()
                 var firstFailure: String? = null
 
-                for ((seed, res) in results) {
+                for ((bucket, _, res) in results) {
                     res.onSuccess { list ->
                         val deduped = list.filter { homeSeenVideoIds.add(it.videoId) }
-                        if (seed.label.equals(featuredSeed.label, ignoreCase = true) && featuredTracks.isEmpty() && deduped.isNotEmpty()) {
-                            featuredTracks = deduped.take(6)
-                            val remainder = deduped.drop(6)
-                            if (remainder.isNotEmpty()) buckets.add(remainder)
-                        } else if (deduped.isNotEmpty()) {
-                            buckets.add(deduped)
+                        if (deduped.isEmpty()) return@onSuccess
+                        when (bucket) {
+                            "because" -> becauseBuckets.add(deduped)
+                            "trending" -> trendingBuckets.add(deduped)
+                            else -> tasteBuckets.add(deduped)
                         }
                     }.onFailure { err ->
                         if (firstFailure == null) firstFailure = err.message
                     }
                 }
 
-                val interleaved = interleaveLists(buckets)
-                if (featuredTracks.isEmpty() && interleaved.isNotEmpty()) {
-                    featuredTracks = interleaved.take(6)
+                var because = interleaveLists(becauseBuckets).take(12)
+                var taste = interleaveLists(tasteBuckets).take(16)
+                var trending = interleaveLists(trendingBuckets).take(16)
+                if (because.isEmpty() && taste.isNotEmpty()) {
+                    because = taste.take(8)
+                    taste = taste.drop(8)
                 }
+                val used = (because + taste + trending).map { it.videoId }.toSet()
+                homeOverflowPool.addAll(
+                    interleaveLists(becauseBuckets + tasteBuckets + trendingBuckets).filter { it.videoId !in used },
+                )
 
-                val featuredIds = featuredTracks.map { it.videoId }.toSet()
-                val remaining = interleaved.filter { it.videoId !in featuredIds }
-
-                if (featuredTracks.isEmpty() && remaining.isEmpty() && firstFailure != null) {
+                val hasRows = jumpBack.isNotEmpty() || because.isNotEmpty() || taste.isNotEmpty() || trending.isNotEmpty()
+                if (!hasRows && firstFailure != null) {
                     hasLoadedHomeFeed = false
                     _homeErrorMessage.value = firstFailure
                     _canLoadMoreHome.value = false
                 } else {
-                    val quickPicksBatch = remaining.shuffled().take(8)
-                    val quickIds = quickPicksBatch.map { it.videoId }.toSet()
-                    val tasteCandidates = remaining.filter { it.videoId !in quickIds }
-
-                    val initialTaste = tasteCandidates.take(8)
-                    homeOverflowPool.addAll(tasteCandidates.drop(8))
-
-                    _seedSectionQuery.value = featuredSeed.label
-                    _seedSectionTracks.value = featuredTracks
-                    _quickPicks.value = quickPicksBatch
-                    _tasteSectionTracks.value = initialTaste
+                    _seedSectionQuery.value = featuredSeed?.artistHint ?: featuredSeed?.label
+                    _seedSectionTracks.value = because
+                    _tasteSectionTracks.value = taste
+                    _trendingTracks.value = trending
                     _canLoadMoreHome.value = homeOverflowPool.isNotEmpty() || seedPool.isNotEmpty()
                 }
             } catch (e: Exception) {
@@ -323,7 +425,7 @@ class OnlineViewModel(application: Application) : AndroidViewModel(application) 
                 }
 
                 // 2. Fetch fresh varied queries from the discovery pool
-                val seedPool = buildSeedPool(searchHistory.value, savedTracks.value)
+                val seedPool = buildSeedPool(searchHistory.value, savedTracks.value, playlists.value, recentPlays.value)
                 var queryBatch = buildVariedQueries(seedPool, desiredCount = 2)
                 if (queryBatch.isEmpty() && seedPool.isNotEmpty()) {
                     usedHomeQueryKeys.clear()

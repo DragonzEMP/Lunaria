@@ -18,6 +18,29 @@ object YouTubeApiConfig {
     const val INNERTUBE_SEARCH_URL = "https://www.youtube.com/youtubei/v1/search?prettyPrint=false"
     const val SUGGEST_URL = "https://suggestqueries.google.com/complete/search"
     const val USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+
+    /** Tier 1 = official audio / Topic; 2 = verified or official video; 3 = everything else. */
+    fun officialSearchTier(title: String, channel: String, verifiedChannel: Boolean): Int {
+        val t = title.lowercase()
+        val c = channel.trim().lowercase()
+
+        if (c.endsWith(" - topic") || channel.trimEnd().endsWith("- Topic", ignoreCase = true)) return 1
+        if (containsOfficialAudio(t)) return 1
+        if (verifiedChannel || containsOfficialVideo(t)) return 2
+        return 3
+    }
+
+    private fun containsOfficialAudio(t: String): Boolean =
+        t.contains("(official audio)") ||
+            t.contains("[official audio]") ||
+            t.contains("official audio")
+
+    private fun containsOfficialVideo(t: String): Boolean =
+        t.contains("(official video)") ||
+            t.contains("[official video]") ||
+            t.contains("official music video") ||
+            t.contains("(official lyric video)") ||
+            t.contains("[official lyric video]")
 }
 
 class YouTubeSearchService(
@@ -80,7 +103,7 @@ class YouTubeSearchService(
                 val videoRenderers = mutableListOf<JsonObject>()
                 extractVideoRenderers(rootElement, videoRenderers)
 
-                val tracks = mutableListOf<OnlineTrack>()
+                val indexed = mutableListOf<Triple<Int, Int, OnlineTrack>>()
                 val seenVideoIds = mutableSetOf<String>()
 
                 for (vr in videoRenderers) {
@@ -94,20 +117,31 @@ class YouTubeSearchService(
                     val cleanTitle = HtmlCompat.fromHtml(rawTitle, HtmlCompat.FROM_HTML_MODE_LEGACY).toString()
                     val cleanChannel = HtmlCompat.fromHtml(rawChannel, HtmlCompat.FROM_HTML_MODE_LEGACY).toString()
                     val thumbUrl = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
+                    val verified = extractVerifiedChannel(vr)
+                    val tier = YouTubeApiConfig.officialSearchTier(cleanTitle, cleanChannel, verified)
 
-                    tracks.add(
-                        OnlineTrack(
-                            videoId = videoId,
-                            title = cleanTitle,
-                            channel = cleanChannel,
-                            thumbnailUrl = thumbUrl
+                    indexed.add(
+                        Triple(
+                            tier,
+                            indexed.size,
+                            OnlineTrack(
+                                videoId = videoId,
+                                title = cleanTitle,
+                                channel = cleanChannel,
+                                thumbnailUrl = thumbUrl,
+                                durationMs = extractDurationMs(vr),
+                            ),
                         )
                     )
 
-                    if (tracks.size >= 20) {
+                    if (indexed.size >= 20) {
                         break
                     }
                 }
+
+                val tracks = indexed
+                    .sortedWith(compareBy({ it.first }, { it.second }))
+                    .map { it.third }
 
                 Result.success(tracks)
             }
@@ -146,6 +180,22 @@ class YouTubeSearchService(
         }
     }
 
+    private fun extractDurationMs(vr: JsonObject): Long {
+        val lengthObj = vr.getAsJsonObject("lengthText") ?: return 0L
+        val text = lengthObj.get("simpleText")?.asString
+            ?: lengthObj.get("runs")?.takeIf { it.isJsonArray && it.asJsonArray.size() > 0 }
+                ?.asJsonArray?.get(0)?.asJsonObject?.get("text")?.asString
+            ?: return 0L
+        val parts = text.trim().split(":").mapNotNull { it.toLongOrNull() }
+        val secs = when (parts.size) {
+            3 -> parts[0] * 3600 + parts[1] * 60 + parts[2]
+            2 -> parts[0] * 60 + parts[1]
+            1 -> parts[0]
+            else -> 0L
+        }
+        return secs * 1000L
+    }
+
     private fun extractTitle(vr: JsonObject): String? {
         val titleObj = vr.getAsJsonObject("title") ?: return null
         val runs = titleObj.getAsJsonArray("runs")
@@ -161,6 +211,30 @@ class YouTubeSearchService(
         if (!label.isNullOrBlank()) return label
 
         return null
+    }
+
+    private fun extractVerifiedChannel(vr: JsonObject): Boolean {
+        fun checkBadges(el: JsonElement?): Boolean {
+            val arr = el?.takeIf { it.isJsonArray }?.asJsonArray ?: return false
+            for (entry in arr) {
+                val badge = entry.takeIf { it.isJsonObject }?.asJsonObject
+                    ?.getAsJsonObject("metadataBadgeRenderer") ?: continue
+                val style = badge.get("style")?.asString.orEmpty()
+                if (style.contains("VERIFIED", ignoreCase = true) ||
+                    style.contains("OFFICIAL", ignoreCase = true)
+                ) {
+                    return true
+                }
+                val iconType = badge.getAsJsonObject("icon")?.get("iconType")?.asString.orEmpty()
+                if (iconType.contains("VERIFIED", ignoreCase = true) ||
+                    iconType.contains("OFFICIAL", ignoreCase = true)
+                ) {
+                    return true
+                }
+            }
+            return false
+        }
+        return checkBadges(vr.get("ownerBadges")) || checkBadges(vr.get("badges"))
     }
 
     private fun extractChannel(vr: JsonObject): String? {

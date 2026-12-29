@@ -15,10 +15,12 @@ import {
   SlidersHorizontal,
   X,
 } from "lucide-react";
+import { resolveActiveLyric } from "@lunaria/core";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { audioEngine } from "../../audio/audioEngine";
 import { useAppStore } from "../../store/useAppStore";
 import { formatDuration } from "../../utils/format";
+import { LyricsOffsetBar, lyricsTrackKey } from "../ui/LyricsOffsetBar";
 import { ShimmerLyrics } from "../ui/Shimmer";
 import { CosmicParticles } from "../visuals/CosmicParticles";
 import { NeonVisualizer } from "../visuals/NeonVisualizer";
@@ -312,26 +314,24 @@ function DiscLyricsView({
   const lyricsLines = useAppStore((s) => s.lyricsLines);
   const lyricsSynced = useAppStore((s) => s.lyricsSynced);
   const seekToLyric = useAppStore((s) => s.seekToLyric);
+  const offsets = useAppStore((s) => s.lyricsOffsetByTrack);
+  const globalOffset = useAppStore((s) => s.lyricsOffsetMs);
   const lineRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const scrollerRef = useRef<HTMLDivElement>(null);
+  const trackKey = lyricsTrackKey(track?.source, track?.ref);
+  const offsetMs = trackKey && trackKey in offsets ? offsets[trackKey] : globalOffset;
 
-  const activeIndex = useMemo(() => {
-    if (!lyricsSynced || lyricsLines.length === 0) return -1;
-    const t = playbackTime * 1000;
-    let idx = -1;
-    for (let i = 0; i < lyricsLines.length; i++) {
-      if (lyricsLines[i].timeMs <= t) idx = i;
-      else break;
-    }
-    return idx;
-  }, [lyricsLines, lyricsSynced, playbackTime]);
+  const active = useMemo(() => {
+    if (!lyricsSynced || lyricsLines.length === 0) return { index: -1, instrumental: false };
+    return resolveActiveLyric(lyricsLines, playbackTime * 1000 + offsetMs);
+  }, [lyricsLines, lyricsSynced, playbackTime, offsetMs]);
 
   useEffect(() => {
-    if (activeIndex < 0) return;
-    const el = lineRefs.current[activeIndex];
+    if (active.instrumental || active.index < 0) return;
+    const el = lineRefs.current[active.index];
     if (!el) return;
     el.scrollIntoView({ behavior: "smooth", block: "center" });
-  }, [activeIndex]);
+  }, [active.index, active.instrumental]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col items-center">
@@ -359,6 +359,7 @@ function DiscLyricsView({
           </button>
         ) : null}
       </div>
+      <LyricsOffsetBar trackKey={trackKey} />
       <div
         ref={scrollerRef}
         className="lunaria-scroll relative mt-3 min-h-0 w-full max-w-2xl flex-1 overflow-auto px-4 text-center [scroll-behavior:smooth] [mask-image:linear-gradient(to_bottom,transparent,black_10%,black_90%,transparent)]"
@@ -368,34 +369,40 @@ function DiscLyricsView({
         ) : lyricsLines.length === 0 ? (
           <p className="py-8 text-lg text-[var(--lunaria-text-muted)]">No synced lyrics yet — try another track.</p>
         ) : (
-          lyricsLines.map((line, i) => {
-            const active = lyricsSynced && i === activeIndex;
-            return (
-              <button
-                key={`${line.timeMs}-${i}`}
-                ref={(el) => {
-                  lineRefs.current[i] = el;
-                }}
-                type="button"
-                onClick={() => seekToLyric(line.timeMs)}
-                className={`block w-full py-3.5 leading-snug transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                  active
-                    ? "scale-[1.03] text-[1.85rem] font-bold text-white"
-                    : "text-[1.2rem] font-medium text-[var(--lunaria-text-muted)]/70 hover:text-[var(--lunaria-text)]"
-                }`}
-                style={
-                  active
-                    ? {
-                        textShadow:
-                          "0 0 22px color-mix(in srgb, var(--lunaria-secondary) 70%, transparent), 0 0 48px color-mix(in srgb, var(--lunaria-primary) 40%, transparent)",
-                      }
-                    : undefined
-                }
-              >
-                {line.text}
-              </button>
-            );
-          })
+          <>
+            {lyricsLines.map((line, i) => {
+              const isActive = lyricsSynced && i === active.index && !active.instrumental;
+              const isGap = lyricsSynced && i === active.index && active.instrumental;
+              const label = line.instrumental || !line.text.trim() ? "♪" : line.text;
+              return (
+                <button
+                  key={`${line.timeMs}-${i}`}
+                  ref={(el) => {
+                    lineRefs.current[i] = el;
+                  }}
+                  type="button"
+                  onClick={() => seekToLyric(Math.max(0, line.timeMs - offsetMs))}
+                  className={`block w-full py-3.5 leading-snug transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                    isActive
+                      ? "scale-[1.03] text-[1.85rem] font-bold text-white"
+                      : isGap
+                        ? "text-[1.6rem] text-[var(--lunaria-secondary)]/80"
+                        : "text-[1.2rem] font-medium text-[var(--lunaria-text-muted)]/70 hover:text-[var(--lunaria-text)]"
+                  }`}
+                  style={
+                    isActive
+                      ? {
+                          textShadow:
+                            "0 0 22px color-mix(in srgb, var(--lunaria-secondary) 70%, transparent), 0 0 48px color-mix(in srgb, var(--lunaria-primary) 40%, transparent)",
+                        }
+                      : undefined
+                  }
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </>
         )}
       </div>
     </div>
@@ -452,7 +459,7 @@ function SpinningVinylDisc({
           <img src={thumbnailUrl} alt="" className="size-full object-cover" />
         ) : (
           <div className="flex size-full items-center justify-center bg-[linear-gradient(135deg,var(--lunaria-primary),var(--lunaria-secondary))] text-xs font-semibold">
-            {title ?? "♪"}
+            {(title?.trim().charAt(0) || "L").toUpperCase()}
           </div>
         )}
       </div>

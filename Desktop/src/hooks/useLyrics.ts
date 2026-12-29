@@ -4,8 +4,13 @@ import { useAppStore } from "../store/useAppStore";
 
 export function useLyrics(): void {
   const track = useAppStore((s) => s.currentTrack);
+  const playbackDuration = useAppStore((s) => s.playbackDuration);
   const setLyrics = useAppStore((s) => s.setLyrics);
   const setLyricsLoading = useAppStore((s) => s.setLyricsLoading);
+
+  const durationMs =
+    track && track.durationMs > 0 ? track.durationMs : Math.floor((playbackDuration || 0) * 1000);
+  const durationSec = durationMs > 0 ? Math.floor(durationMs / 1000) : 0;
 
   useEffect(() => {
     if (!track) {
@@ -14,7 +19,8 @@ export function useLyrics(): void {
     }
     let cancelled = false;
     setLyricsLoading(true);
-    void fetchLyrics(track.title, track.artist, track.album, track.durationMs, `${track.source}:${track.ref}`).then(
+    const cacheKey = `${track.source}:${track.ref}`;
+    void fetchLyrics(track.title, track.artist, track.album, durationMs, cacheKey).then(
       (res) => {
         if (cancelled) return;
         if (res.isSynced && res.syncedLines.length) {
@@ -33,5 +39,5 @@ export function useLyrics(): void {
     return () => {
       cancelled = true;
     };
-  }, [track?.id, setLyrics, setLyricsLoading]);
+  }, [track?.id, durationSec, setLyrics, setLyricsLoading]);
 }

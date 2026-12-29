@@ -119,7 +119,11 @@ class SyncRepository(private val context: Context) {
     }
 
     private suspend fun buildLocalDocument(): LunariaSyncDocument {
-        val (history, saved, playlists) = onlineRepository.snapshotForSync()
+        val snap = onlineRepository.snapshotForSync()
+        val history = snap.history
+        val saved = snap.saved
+        val playlists = snap.playlists
+        val recents = snap.recentPlays
         val paletteId = ThemeManager.Presets.firstOrNull { it.title == ThemeManager.currentTheme.value.paletteName }?.id
             ?: "celestial"
         val vis = ThemeManager.visualizerStyle.value.id
@@ -149,6 +153,9 @@ class SyncRepository(private val context: Context) {
                         it.updatedAt ?: Instant.now().toString(),
                         it.tracks.map { t -> SyncOnlineTrack(t.videoId, t.title, t.channel, t.thumbnailUrl) },
                     )
+                },
+                recentPlays = recents.map {
+                    SyncRecentPlay(it.videoId, it.title, it.channel, it.thumbnailUrl, it.playedAt)
                 },
             ),
             localBookmarks = SyncLocalBookmarks(folderRoots = emptyList()),

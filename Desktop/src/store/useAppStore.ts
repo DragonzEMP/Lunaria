@@ -1,13 +1,17 @@
 import {
   applyEqPreset,
   applyPaletteToDocument,
+  clampLyricsOffsetMs,
   createDefaultEqState,
   defaultPaletteId,
   getPaletteById,
+  LYRICS_OFFSET_STEP_MS,
+  RECENT_PLAYS_CAP,
   type LunariaPaletteId,
   type LyricLine,
   type Playlist,
   type QueueItem,
+  type RecentPlay,
   type Track,
   type VisualizerStyleId,
   visualizerStyles,
@@ -50,13 +54,15 @@ interface AppState {
   searchHistory: string[];
   savedOnline: Track[];
   playlists: Playlist[];
+  recentPlays: RecentPlay[];
   onlineTools: OnlineToolsStatus | null;
 
   homeMood: MoodChip;
-  homeQuickPicks: Track[];
-  homeSeedQuery: string | null;
-  homeSeedTracks: Track[];
-  homeTasteTracks: Track[];
+  homeJumpBack: Track[];
+  homeBecauseLabel: string | null;
+  homeBecauseTracks: Track[];
+  homeMadeForYou: Track[];
+  homeTrending: Track[];
   homeOverflow: Track[];
   homeLoading: boolean;
   homeError: string | null;
@@ -78,6 +84,8 @@ interface AppState {
   lyricsLines: LyricLine[];
   lyricsSynced: boolean;
   lyricsLoading: boolean;
+  lyricsOffsetMs: number;
+  lyricsOffsetByTrack: Record<string, number>;
 
   rightPanelOpen: boolean;
   rightPanelTab: RightPanelTab;
@@ -106,6 +114,7 @@ interface AppState {
   setDownloadDir: (path: string | null) => void;
   setLocalTracks: (tracks: Track[]) => void;
   addSearchHistory: (query: string) => void;
+  recordRecentPlay: (track: Track) => void;
   toggleSaveOnline: (track: Track) => void;
   createPlaylist: (name: string) => void;
   renamePlaylist: (id: string, name: string) => void;
@@ -114,7 +123,20 @@ interface AppState {
   removeTrackFromPlaylist: (playlistId: string, trackId: string) => void;
   reorderPlaylistTrack: (playlistId: string, from: number, to: number) => void;
 
-  setHomeFeed: (data: Partial<Pick<AppState, "homeQuickPicks" | "homeSeedQuery" | "homeSeedTracks" | "homeTasteTracks" | "homeOverflow" | "homeError">>) => void;
+  setHomeFeed: (
+    data: Partial<
+      Pick<
+        AppState,
+        | "homeJumpBack"
+        | "homeBecauseLabel"
+        | "homeBecauseTracks"
+        | "homeMadeForYou"
+        | "homeTrending"
+        | "homeOverflow"
+        | "homeError"
+      >
+    >,
+  ) => void;
   appendHomeOverflow: (count: number) => void;
   setHomeMood: (mood: MoodChip) => void;
   setHomeLoading: (v: boolean) => void;
@@ -133,6 +155,8 @@ interface AppState {
 
   setLyrics: (lines: LyricLine[], synced: boolean) => void;
   setLyricsLoading: (lyricsLoading: boolean) => void;
+  lyricsOffsetFor: (trackKey: string) => number;
+  nudgeLyricsOffset: (trackKey: string, deltaMs?: number) => void;
   setRightPanelOpen: (open: boolean) => void;
   setRightPanelTab: (tab: RightPanelTab) => void;
   setNowPlayingOpen: (open: boolean) => void;
@@ -177,13 +201,15 @@ export const useAppStore = create<AppState>()(
       searchHistory: [],
       savedOnline: [],
       playlists: [],
+      recentPlays: [],
       onlineTools: null,
 
       homeMood: "All",
-      homeQuickPicks: [],
-      homeSeedQuery: null,
-      homeSeedTracks: [],
-      homeTasteTracks: [],
+      homeJumpBack: [],
+      homeBecauseLabel: null,
+      homeBecauseTracks: [],
+      homeMadeForYou: [],
+      homeTrending: [],
       homeOverflow: [],
       homeLoading: false,
       homeError: null,
@@ -205,6 +231,8 @@ export const useAppStore = create<AppState>()(
       lyricsLines: [],
       lyricsSynced: false,
       lyricsLoading: false,
+      lyricsOffsetMs: 0,
+      lyricsOffsetByTrack: {},
 
       rightPanelOpen: true,
       rightPanelTab: "queue",
@@ -260,6 +288,21 @@ export const useAppStore = create<AppState>()(
           );
           return { searchHistory: next };
         }),
+
+      recordRecentPlay: (track) => {
+        if (track.source !== "online" || !track.ref) return;
+        set((s) => {
+          const entry: RecentPlay = {
+            videoId: track.ref,
+            title: track.title,
+            channel: track.artist,
+            thumbnailUrl: track.thumbnailUrl ?? "",
+            playedAt: new Date().toISOString(),
+          };
+          const rest = s.recentPlays.filter((p) => p.videoId !== track.ref);
+          return { recentPlays: [entry, ...rest].slice(0, RECENT_PLAYS_CAP) };
+        });
+      },
 
       toggleSaveOnline: (track) =>
         set((s) => {
@@ -321,7 +364,7 @@ export const useAppStore = create<AppState>()(
         set((s) => {
           const slice = s.homeOverflow.slice(0, count);
           return {
-            homeTasteTracks: [...s.homeTasteTracks, ...slice],
+            homeMadeForYou: [...s.homeMadeForYou, ...slice],
             homeOverflow: s.homeOverflow.slice(count),
           };
         }),
@@ -355,6 +398,20 @@ export const useAppStore = create<AppState>()(
 
       setLyrics: (lyricsLines, lyricsSynced) => set({ lyricsLines, lyricsSynced, lyricsLoading: false }),
       setLyricsLoading: (lyricsLoading) => set({ lyricsLoading }),
+      lyricsOffsetFor: (trackKey) => {
+        const s = get();
+        if (trackKey && trackKey in s.lyricsOffsetByTrack) return s.lyricsOffsetByTrack[trackKey];
+        return s.lyricsOffsetMs;
+      },
+      nudgeLyricsOffset: (trackKey, deltaMs = LYRICS_OFFSET_STEP_MS) => {
+        set((s) => {
+          const current = trackKey in s.lyricsOffsetByTrack ? s.lyricsOffsetByTrack[trackKey] : s.lyricsOffsetMs;
+          const next = clampLyricsOffsetMs(current + deltaMs);
+          return {
+            lyricsOffsetByTrack: { ...s.lyricsOffsetByTrack, [trackKey]: next },
+          };
+        });
+      },
       setRightPanelOpen: (rightPanelOpen) => set({ rightPanelOpen }),
       setRightPanelTab: (rightPanelTab) => set({ rightPanelTab, rightPanelOpen: true }),
       setNowPlayingOpen: (nowPlayingOpen) => set({ nowPlayingOpen }),
@@ -436,6 +493,9 @@ export const useAppStore = create<AppState>()(
         savedOnline: s.savedOnline,
         playlists: s.playlists,
         searchHistory: s.searchHistory,
+        recentPlays: s.recentPlays,
+        lyricsOffsetMs: s.lyricsOffsetMs,
+        lyricsOffsetByTrack: s.lyricsOffsetByTrack,
         volume: s.volume,
         rightPanelOpen: s.rightPanelOpen,
       }),
@@ -443,14 +503,24 @@ export const useAppStore = create<AppState>()(
         if (state) {
           applyPaletteToDocument(getPaletteById(state.paletteId));
           if (!state.eq.autoPreampEnabled) state.eq.autoPreampEnabled = true;
+          if (!state.recentPlays) state.recentPlays = [];
+          if (!state.lyricsOffsetByTrack) state.lyricsOffsetByTrack = {};
+          if (typeof state.lyricsOffsetMs !== "number") state.lyricsOffsetMs = 0;
         }
       },
-      version: 2,
+      version: 3,
       migrate: (persisted, fromVersion) => {
         const state = persisted as Record<string, unknown>;
         if (fromVersion < 2 && state.eq && typeof state.eq === "object") {
           const eq = state.eq as Record<string, unknown>;
           if (eq.autoPreampEnabled === undefined) eq.autoPreampEnabled = true;
+        }
+        if (fromVersion < 3) {
+          if (!Array.isArray(state.recentPlays)) state.recentPlays = [];
+          if (!state.lyricsOffsetByTrack || typeof state.lyricsOffsetByTrack !== "object") {
+            state.lyricsOffsetByTrack = {};
+          }
+          if (typeof state.lyricsOffsetMs !== "number") state.lyricsOffsetMs = 0;
         }
         return state as unknown as AppState;
       },

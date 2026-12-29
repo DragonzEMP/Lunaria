@@ -196,18 +196,24 @@ pub async fn innertube_search(query: &str, limit: usize) -> Result<Vec<OnlineTra
     let mut renderers = Vec::new();
     collect_video_renderers(&body, &mut renderers, lim.max(20));
 
-    let mut tracks = Vec::new();
+    let mut indexed = Vec::new();
     let mut seen = std::collections::HashSet::new();
     for vr in renderers {
+        let verified = is_verified_channel(&vr);
         if let Some(t) = parse_video_renderer(&vr) {
             if seen.insert(t.video_id.clone()) {
-                tracks.push(t);
+                let tier = official_search_tier(&t.title, &t.channel, verified);
+                let order = indexed.len();
+                indexed.push((tier, order, t));
             }
         }
-        if tracks.len() >= lim {
+        if indexed.len() >= lim.max(20) {
             break;
         }
     }
+
+    indexed.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
+    let tracks: Vec<OnlineTrackDto> = indexed.into_iter().map(|(_, _, t)| t).take(lim).collect();
 
     if tracks.is_empty() {
         return Err("InnerTube returned no videos".into());
@@ -220,6 +226,70 @@ pub async fn innertube_search(query: &str, limit: usize) -> Result<Vec<OnlineTra
         cache.insert(key, (Instant::now(), tracks.clone()));
     }
     Ok(tracks)
+}
+
+/// Tier 1 = official audio / Topic; 2 = verified or official video; 3 = everything else.
+fn official_search_tier(title: &str, channel: &str, verified_channel: bool) -> u8 {
+    let t = title.to_lowercase();
+    let c_lower = channel.trim().to_lowercase();
+
+    if c_lower.ends_with(" - topic") {
+        return 1;
+    }
+    if contains_official_audio(&t) {
+        return 1;
+    }
+    if verified_channel || contains_official_video(&t) {
+        return 2;
+    }
+    3
+}
+
+fn contains_official_audio(t: &str) -> bool {
+    t.contains("(official audio)")
+        || t.contains("[official audio]")
+        || t.contains("official audio")
+}
+
+fn contains_official_video(t: &str) -> bool {
+    t.contains("(official video)")
+        || t.contains("[official video]")
+        || t.contains("official music video")
+        || t.contains("(official lyric video)")
+        || t.contains("[official lyric video]")
+}
+
+fn is_verified_channel(vr: &Value) -> bool {
+    let check_badges = |badges: &Value| -> bool {
+        let Some(arr) = badges.as_array() else {
+            return false;
+        };
+        for b in arr {
+            let Some(renderer) = b.get("metadataBadgeRenderer") else {
+                continue;
+            };
+            if let Some(style) = renderer.get("style").and_then(|v| v.as_str()) {
+                let s = style.to_uppercase();
+                if s.contains("VERIFIED") || s.contains("OFFICIAL") {
+                    return true;
+                }
+            }
+            if let Some(icon_type) = renderer
+                .get("icon")
+                .and_then(|i| i.get("iconType"))
+                .and_then(|v| v.as_str())
+            {
+                let s = icon_type.to_uppercase();
+                if s.contains("VERIFIED") || s.contains("OFFICIAL") {
+                    return true;
+                }
+            }
+        }
+        false
+    };
+    vr.get("ownerBadges")
+        .is_some_and(check_badges)
+        || vr.get("badges").is_some_and(check_badges)
 }
 
 fn collect_video_renderers(value: &Value, out: &mut Vec<Value>, limit: usize) {

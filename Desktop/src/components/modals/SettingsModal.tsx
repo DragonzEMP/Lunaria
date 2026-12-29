@@ -180,7 +180,7 @@ export function SettingsModal() {
           </h3>
           <div className="rounded-xl border border-white/10 bg-white/5 p-4 text-center text-sm">
             <p className="font-semibold">Lunaria Desktop</p>
-            <p className="mt-1 text-xs text-[var(--lunaria-text-muted)]">Version 3.0.2 · Midnight &amp; Neon</p>
+            <p className="mt-1 text-xs text-[var(--lunaria-text-muted)]">Version 3.1.2 · Midnight &amp; Neon</p>
             <p className="mt-2 text-[10px] text-[var(--lunaria-text-muted)]">© 2026 DRAGONzEMP</p>
             <button
               type="button"

@@ -102,4 +102,6 @@ export function createDefaultEqState(): EqState {
 export interface LyricLine {
   timeMs: number;
   text: string;
+  /** Empty LRC timestamps (`[01:42.00]` with no words) mark instrumental gaps. */
+  instrumental?: boolean;
 }

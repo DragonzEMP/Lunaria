@@ -26,11 +26,16 @@
     FileClose $R8
 
   lunaria_cleanup_obsolete:
-    DetailPrint "Removing previous Lunaria binaries..."
+    DetailPrint "Removing previous Lunaria binaries and leftover files..."
     Delete "$INSTDIR\lunaria-desktop.exe"
     Delete "$INSTDIR\Lunaria.exe"
     Delete "$INSTDIR\uninstall.exe"
+    Delete "$INSTDIR\*.dll"
+    Delete "$INSTDIR\*.pdb"
+    Delete "$INSTDIR\*.exe"
     RMDir /r "$INSTDIR\resources"
+    ; User data is NOT in $INSTDIR — leave %APPDATA%\com.lunaria.desktop
+    ; and %LOCALAPPDATA%\com.lunaria.desktop untouched.
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL

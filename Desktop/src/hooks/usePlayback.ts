@@ -1,7 +1,9 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { audioEngine } from "../audio/audioEngine";
 import { useAppStore } from "../store/useAppStore";
+
+const RECENT_PLAY_THRESHOLD_SEC = 15;
 
 export function usePlayback(): void {
   const eq = useAppStore((s) => s.eq);
@@ -10,6 +12,7 @@ export function usePlayback(): void {
   const volume = useAppStore((s) => s.volume);
   const setPlaybackMeta = useAppStore((s) => s.setPlaybackMeta);
   const setToast = useAppStore((s) => s.setToast);
+  const recordedPlayRef = useRef<string | null>(null);
 
   useEffect(() => {
     return audioEngine.onError((message) => setToast(message));
@@ -24,8 +27,21 @@ export function usePlayback(): void {
   }, [volume]);
 
   useEffect(() => {
+    recordedPlayRef.current = null;
+  }, [currentTrack?.id]);
+
+  useEffect(() => {
     return audioEngine.subscribe(({ isPlaying: playing, currentTime, duration }) => {
       setPlaybackMeta(currentTime, duration, playing);
+      const track = useAppStore.getState().currentTrack;
+      if (
+        track?.source === "online" &&
+        currentTime >= RECENT_PLAY_THRESHOLD_SEC &&
+        recordedPlayRef.current !== track.id
+      ) {
+        recordedPlayRef.current = track.id;
+        useAppStore.getState().recordRecentPlay(track);
+      }
     });
   }, [setPlaybackMeta]);
 

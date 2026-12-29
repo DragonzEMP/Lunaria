@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -139,6 +140,9 @@ fun OnlinePlayScreen(
     val seedSectionQuery by viewModel.seedSectionQuery.collectAsState()
     val seedSectionTracks by viewModel.seedSectionTracks.collectAsState()
     val tasteSectionTracks by viewModel.tasteSectionTracks.collectAsState()
+    val trendingTracks by viewModel.trendingTracks.collectAsState()
+    val homeMood by viewModel.homeMood.collectAsState()
+    val recentPlays by viewModel.recentPlays.collectAsState()
 
     val searchSuggestions by viewModel.searchSuggestions.collectAsState()
     val showSuggestions by viewModel.showSuggestions.collectAsState()
@@ -148,6 +152,20 @@ fun OnlinePlayScreen(
     val downloadFeedback by AudioDownloadManager.feedbackEvent.collectAsState()
 
     val currentTrack by PlaybackManager.currentTrack.collectAsState()
+    val currentOnlineTrack by PlaybackManager.currentOnlineTrack.collectAsState()
+    val currentPositionMs by PlaybackManager.currentPositionMs.collectAsState()
+    var recordedRecentVideoId by remember { mutableStateOf<String?>(null) }
+
+    androidx.compose.runtime.LaunchedEffect(currentOnlineTrack?.videoId) {
+        recordedRecentVideoId = null
+    }
+    androidx.compose.runtime.LaunchedEffect(currentPositionMs, currentOnlineTrack?.videoId) {
+        val track = currentOnlineTrack ?: return@LaunchedEffect
+        if (currentPositionMs >= 15_000L && recordedRecentVideoId != track.videoId) {
+            recordedRecentVideoId = track.videoId
+            viewModel.recordRecentPlay(track)
+        }
+    }
     val pcRemoteActive by PcRemoteManager.isActive.collectAsState()
     val remotePlayback by PcRemoteManager.remoteState.collectAsState()
     val showMiniPlayer = currentTrack != null || (pcRemoteActive && remotePlayback?.track != null)
@@ -382,15 +400,21 @@ fun OnlinePlayScreen(
                 when (selectedTab) {
                     OnlineTab.HOME -> {
                         HomeTabContent(
-                            hasSeeds = searchHistory.isNotEmpty() || savedTracks.isNotEmpty(),
+                            hasSeeds = searchHistory.isNotEmpty() || savedTracks.isNotEmpty() ||
+                                playlists.isNotEmpty() || recentPlays.isNotEmpty() ||
+                                quickPicks.isNotEmpty() || seedSectionTracks.isNotEmpty() ||
+                                tasteSectionTracks.isNotEmpty() || trendingTracks.isNotEmpty(),
                             isLoading = isHomeLoading,
                             isLoadingMore = isHomeLoadingMore,
                             canLoadMore = canLoadMoreHome,
                             errorMessage = homeErrorMessage,
-                            quickPicks = quickPicks,
+                            jumpBack = quickPicks,
                             seedQuery = seedSectionQuery,
                             seedTracks = seedSectionTracks,
                             tasteTracks = tasteSectionTracks,
+                            trendingTracks = trendingTracks,
+                            homeMood = homeMood,
+                            onSelectMood = { viewModel.setHomeMood(it) },
                             savedTracks = savedTracks,
                             activeDownloadVideoId = activeDownloadVideoId,
                             onStartSearching = { viewModel.selectTab(OnlineTab.SEARCH) },
@@ -731,6 +755,7 @@ private fun OnlineTabRow(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HomeTabContent(
     hasSeeds: Boolean,
@@ -738,10 +763,13 @@ private fun HomeTabContent(
     isLoadingMore: Boolean,
     canLoadMore: Boolean,
     errorMessage: String?,
-    quickPicks: List<OnlineTrack>,
+    jumpBack: List<OnlineTrack>,
     seedQuery: String?,
     seedTracks: List<OnlineTrack>,
     tasteTracks: List<OnlineTrack>,
+    trendingTracks: List<OnlineTrack>,
+    homeMood: HomeMood,
+    onSelectMood: (HomeMood) -> Unit,
     savedTracks: List<OnlineTrack>,
     activeDownloadVideoId: String?,
     onStartSearching: () -> Unit,
@@ -753,7 +781,7 @@ private fun HomeTabContent(
     onDownloadTrack: (OnlineTrack) -> Unit,
     themeColors: com.lunaria.musicplayer.ui.theme.ThemeColors
 ) {
-    if (!hasSeeds && !isLoading && quickPicks.isEmpty() && seedTracks.isEmpty() && tasteTracks.isEmpty()) {
+    if (!hasSeeds && !isLoading && jumpBack.isEmpty() && seedTracks.isEmpty() && tasteTracks.isEmpty() && trendingTracks.isEmpty()) {
         // Empty State (No Search History & No Saved Tracks)
         Box(
             modifier = Modifier
@@ -862,7 +890,7 @@ private fun HomeTabContent(
                     color = Color.White
                 )
                 Text(
-                    text = "Curated from your searches & saved vibes",
+                    text = "Plays, saves, playlists, and searches",
                     fontSize = 11.sp,
                     color = themeColors.metallicMuted
                 )
@@ -891,7 +919,7 @@ private fun HomeTabContent(
         }
 
         when {
-            isLoading && quickPicks.isEmpty() && seedTracks.isEmpty() && tasteTracks.isEmpty() -> {
+            isLoading && jumpBack.isEmpty() && seedTracks.isEmpty() && tasteTracks.isEmpty() && trendingTracks.isEmpty() -> {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -912,7 +940,7 @@ private fun HomeTabContent(
                 }
             }
 
-            errorMessage != null && quickPicks.isEmpty() && seedTracks.isEmpty() && tasteTracks.isEmpty() -> {
+            errorMessage != null && jumpBack.isEmpty() && seedTracks.isEmpty() && tasteTracks.isEmpty() && trendingTracks.isEmpty() -> {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -959,74 +987,92 @@ private fun HomeTabContent(
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (quickPicks.isNotEmpty()) {
-                        item(key = "header_quick_picks") {
+                    if (jumpBack.isNotEmpty()) {
+                        item(key = "header_jump_back") {
                             HomeSectionHeader(
-                                title = "Quick Picks",
+                                title = "Jump Back In",
                                 accentColor = themeColors.secondaryAccent
                             )
                         }
-
-                        items(quickPicks, key = { "qp_${it.videoId}" }) { track ->
-                            val isSaved = savedTracks.any { it.videoId == track.videoId }
-                            OnlineTrackRowItem(
-                                track = track,
-                                isSaved = isSaved,
-                                isDownloading = activeDownloadVideoId == track.videoId,
-                                onPlay = { onPlayTrack(track) },
-                                onToggleSave = { onToggleSave(track) },
-                                onAddToPlaylist = { onAddToPlaylist(track) },
-                                onDownload = { onDownloadTrack(track) },
-                                themeColors = themeColors
-                            )
+                        item(key = "row_jump_back") {
+                            HomeTrackRow(tracks = jumpBack, onPlayTrack = onPlayTrack, themeColors = themeColors)
                         }
                     }
 
-                    if (!seedQuery.isNullOrBlank() && seedTracks.isNotEmpty()) {
-                        item(key = "header_because_searched") {
+                    item(key = "mood_chips") {
+                        FlowRow(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp, bottom = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            HomeMood.entries.forEach { mood ->
+                                val selected = mood == homeMood
+                                Surface(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(20.dp))
+                                        .clickable { onSelectMood(mood) }
+                                        .border(
+                                            width = 1.dp,
+                                            color = if (selected) themeColors.secondaryAccent else themeColors.surfaceVariantDark,
+                                            shape = RoundedCornerShape(20.dp)
+                                        ),
+                                    color = if (selected) themeColors.secondaryAccent.copy(alpha = 0.18f) else themeColors.surfaceDark,
+                                    shape = RoundedCornerShape(20.dp)
+                                ) {
+                                    Text(
+                                        text = mood.label,
+                                        color = if (selected) themeColors.secondaryAccent else themeColors.metallicText,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (seedTracks.isNotEmpty()) {
+                        item(key = "header_because") {
                             HomeSectionHeader(
-                                title = "Because You Searched \"$seedQuery\"",
+                                title = if (!seedQuery.isNullOrBlank()) {
+                                    "Because you listened to \"$seedQuery\""
+                                } else {
+                                    "Because you listened"
+                                },
                                 accentColor = themeColors.primaryGlow,
                                 topPadding = 12.dp
                             )
                         }
-
-                        items(seedTracks, key = { "seed_${it.videoId}" }) { track ->
-                            val isSaved = savedTracks.any { it.videoId == track.videoId }
-                            OnlineTrackRowItem(
-                                track = track,
-                                isSaved = isSaved,
-                                isDownloading = activeDownloadVideoId == track.videoId,
-                                onPlay = { onPlayTrack(track) },
-                                onToggleSave = { onToggleSave(track) },
-                                onAddToPlaylist = { onAddToPlaylist(track) },
-                                onDownload = { onDownloadTrack(track) },
-                                themeColors = themeColors
-                            )
+                        item(key = "row_because") {
+                            HomeTrackRow(tracks = seedTracks, onPlayTrack = onPlayTrack, themeColors = themeColors)
                         }
                     }
 
                     if (tasteTracks.isNotEmpty()) {
-                        item(key = "header_more_taste") {
+                        item(key = "header_made_for_you") {
                             HomeSectionHeader(
-                                title = "More From Your Taste",
+                                title = "Made For You",
                                 accentColor = themeColors.secondaryAccent,
                                 topPadding = 12.dp
                             )
                         }
+                        item(key = "row_made_for_you") {
+                            HomeTrackRow(tracks = tasteTracks, onPlayTrack = onPlayTrack, themeColors = themeColors)
+                        }
+                    }
 
-                        items(tasteTracks, key = { "taste_${it.videoId}" }) { track ->
-                            val isSaved = savedTracks.any { it.videoId == track.videoId }
-                            OnlineTrackRowItem(
-                                track = track,
-                                isSaved = isSaved,
-                                isDownloading = activeDownloadVideoId == track.videoId,
-                                onPlay = { onPlayTrack(track) },
-                                onToggleSave = { onToggleSave(track) },
-                                onAddToPlaylist = { onAddToPlaylist(track) },
-                                onDownload = { onDownloadTrack(track) },
-                                themeColors = themeColors
+                    if (trendingTracks.isNotEmpty()) {
+                        item(key = "header_trending") {
+                            HomeSectionHeader(
+                                title = if (homeMood == HomeMood.ALL) "Trending / Explore" else "Explore · ${homeMood.label}",
+                                accentColor = themeColors.primaryGlow,
+                                topPadding = 12.dp
                             )
+                        }
+                        item(key = "row_trending") {
+                            HomeTrackRow(tracks = trendingTracks, onPlayTrack = onPlayTrack, themeColors = themeColors)
                         }
                     }
 
@@ -1117,6 +1163,58 @@ private fun HomeSectionHeader(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+    }
+}
+
+@Composable
+private fun HomeTrackRow(
+    tracks: List<OnlineTrack>,
+    onPlayTrack: (OnlineTrack) -> Unit,
+    themeColors: com.lunaria.musicplayer.ui.theme.ThemeColors,
+) {
+    LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(vertical = 4.dp)
+    ) {
+        items(tracks, key = { it.videoId }) { track ->
+            Surface(
+                modifier = Modifier
+                    .width(148.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable { onPlayTrack(track) }
+                    .border(1.dp, themeColors.surfaceVariantDark, RoundedCornerShape(14.dp)),
+                color = themeColors.surfaceDark,
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Column(modifier = Modifier.padding(8.dp)) {
+                    AsyncImage(
+                        model = track.thumbnailUrl,
+                        contentDescription = track.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(128.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = track.title,
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = track.channel,
+                        color = themeColors.metallicMuted,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
     }
 }
 

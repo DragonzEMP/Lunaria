@@ -40,6 +40,7 @@ object SyncMerge {
                 searchHistory = mergeSearchHistory(histFirst, histSecond),
                 savedTracks = mergeSaved(savedFirst, savedSecond),
                 playlists = mergePlaylists(local.online.playlists, remote.online.playlists),
+                recentPlays = mergeRecentPlays(local.online.recentPlays, remote.online.recentPlays),
             ),
             localBookmarks = local.localBookmarks.copy(
                 folderRoots = mergeRoots(local.localBookmarks.folderRoots, remote.localBookmarks.folderRoots),
@@ -79,6 +80,18 @@ object SyncMerge {
             }
         }
         return byId.values.sortedByDescending { parseTime(it.updatedAt) }
+    }
+
+    private fun mergeRecentPlays(a: List<SyncRecentPlay>, b: List<SyncRecentPlay>): List<SyncRecentPlay> {
+        val map = linkedMapOf<String, SyncRecentPlay>()
+        for (item in a + b) {
+            if (item.videoId.isBlank()) continue
+            val prev = map[item.videoId]
+            if (prev == null || parseTime(item.playedAt) >= parseTime(prev.playedAt)) {
+                map[item.videoId] = item
+            }
+        }
+        return map.values.sortedByDescending { parseTime(it.playedAt) }.take(20)
     }
 
     private fun mergeRoots(a: List<String>, b: List<String>): List<String> {

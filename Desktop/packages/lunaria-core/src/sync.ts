@@ -33,6 +33,14 @@ export interface LunariaSyncDocument {
         thumbnailUrl: string;
       }>;
     }>;
+    /** Last 20 online plays — merged by videoId, newest playedAt wins. */
+    recentPlays: Array<{
+      videoId: string;
+      title: string;
+      channel: string;
+      thumbnailUrl: string;
+      playedAt: string;
+    }>;
   };
   localBookmarks: {
     folderRoots: string[];
@@ -53,6 +61,7 @@ export function createEmptySyncDocument(deviceId: string): LunariaSyncDocument {
       searchHistory: [],
       savedTracks: [],
       playlists: [],
+      recentPlays: [],
     },
     localBookmarks: {
       folderRoots: [],
@@ -72,4 +81,28 @@ export function onlineSavedToTrack(item: LunariaSyncDocument["online"]["savedTra
     ref: item.videoId,
     thumbnailUrl: item.thumbnailUrl,
   };
+}
+
+export type RecentPlay = LunariaSyncDocument["online"]["recentPlays"][number];
+
+export const RECENT_PLAYS_CAP = 20;
+
+export function recentPlayToTrack(item: RecentPlay): Track {
+  return onlineSavedToTrack(item);
+}
+
+/** Merge by videoId, keep newest playedAt, sort desc, cap at 20. */
+export function mergeRecentPlays(a: RecentPlay[], b: RecentPlay[]): RecentPlay[] {
+  const map = new Map<string, RecentPlay>();
+  for (const item of [...a, ...b]) {
+    const id = item.videoId?.trim();
+    if (!id) continue;
+    const prev = map.get(id);
+    const at = Date.parse(item.playedAt) || 0;
+    const prevAt = prev ? Date.parse(prev.playedAt) || 0 : -1;
+    if (!prev || at >= prevAt) map.set(id, item);
+  }
+  return [...map.values()]
+    .sort((x, y) => (Date.parse(y.playedAt) || 0) - (Date.parse(x.playedAt) || 0))
+    .slice(0, RECENT_PLAYS_CAP);
 }

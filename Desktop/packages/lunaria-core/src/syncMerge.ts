@@ -1,4 +1,4 @@
-import type { LunariaSyncDocument } from "./sync";
+import { mergeRecentPlays, type LunariaSyncDocument } from "./sync";
 import type { EqState } from "./types";
 
 function parseTime(iso: string): number {
@@ -93,6 +93,7 @@ export function mergeSyncDocuments(local: LunariaSyncDocument, remote: LunariaSy
         remoteAt >= localAt ? local.online.savedTracks : remote.online.savedTracks,
       ),
       playlists: mergePlaylists(local.online.playlists, remote.online.playlists),
+      recentPlays: mergeRecentPlays(local.online.recentPlays ?? [], remote.online.recentPlays ?? []),
     },
     localBookmarks: {
       folderRoots: mergeFolderRoots(local.localBookmarks.folderRoots, remote.localBookmarks.folderRoots),

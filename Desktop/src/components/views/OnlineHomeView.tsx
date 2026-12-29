@@ -1,7 +1,6 @@
 import { RefreshCw } from "lucide-react";
 import { useHomeFeed } from "../../hooks/useHomeFeed";
 import {
-  GlassQuickPickTile,
   NeonMixCard,
   NeonTrackCard,
   OnlineHeroHeader,
@@ -18,15 +17,15 @@ export function OnlineHomeView() {
   const mood = useAppStore((s) => s.homeMood);
   const loading = useAppStore((s) => s.homeLoading);
   const error = useAppStore((s) => s.homeError);
-  const quick = useAppStore((s) => s.homeQuickPicks);
-  const seedQuery = useAppStore((s) => s.homeSeedQuery);
-  const seedTracks = useAppStore((s) => s.homeSeedTracks);
-  const taste = useAppStore((s) => s.homeTasteTracks);
+  const jumpBack = useAppStore((s) => s.homeJumpBack);
+  const becauseLabel = useAppStore((s) => s.homeBecauseLabel);
+  const becauseTracks = useAppStore((s) => s.homeBecauseTracks);
+  const madeForYou = useAppStore((s) => s.homeMadeForYou);
+  const trending = useAppStore((s) => s.homeTrending);
   const overflow = useAppStore((s) => s.homeOverflow);
   const tools = useAppStore((s) => s.onlineTools);
 
-  const jumpBack = [...seedTracks, ...quick].slice(0, 8);
-  const quickGrid = quick.length >= 6 ? quick.slice(0, 8) : jumpBack.slice(0, 8);
+  const hasRows = jumpBack.length + becauseTracks.length + madeForYou.length + trending.length > 0;
 
   return (
     <div className="lunaria-scroll space-y-10 p-6 pb-10">
@@ -39,43 +38,27 @@ export function OnlineHomeView() {
       ) : null}
 
       <section className="space-y-4">
-        <OnlineHeroHeader subtitle="Quick picks tuned to your searches, saves, and mood." />
+        <OnlineHeroHeader subtitle="A bigger mix from your plays, saves, playlists, and searches." />
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold uppercase tracking-wider text-[var(--lunaria-text-muted)]">Quick Picks</h2>
+          <h2 className="text-sm font-semibold uppercase tracking-wider text-[var(--lunaria-text-muted)]">
+            For You
+          </h2>
           <button
             type="button"
             onClick={() => void refresh()}
             className="inline-flex items-center gap-2 rounded-full border border-white/10 px-3 py-1.5 text-xs hover:bg-white/5"
           >
-            <RefreshCw className={`size-3.5 ${loading ? "animate-spin" : ""}`} /> Refresh
+            <RefreshCw className={`size-3.5 ${loading ? "animate-spin" : ""}`} /> Shuffle / Refresh
           </button>
         </div>
         {error ? <p className="text-sm text-red-300">{error}</p> : null}
-        {loading && !quickGrid.length ? (
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
-            {Array.from({ length: 8 }, (_, i) => (
-              <div key={i} className="h-[4.5rem] rounded-xl bg-white/[0.04]" />
-            ))}
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
-            {quickGrid.map((t) => (
-              <GlassQuickPickTile
-                key={t.id}
-                track={t}
-                onPlay={() => playTrack(t)}
-                onContext={openContextMenu}
-              />
-            ))}
-          </div>
-        )}
       </section>
 
       {jumpBack.length > 0 ? (
         <section>
           <div className="mb-3">
             <h2 className="text-lg font-semibold tracking-tight">Jump Back In</h2>
-            <p className="text-sm text-[var(--lunaria-text-muted)]">Picks from recent discovery</p>
+            <p className="text-sm text-[var(--lunaria-text-muted)]">Recent plays and saved favorites</p>
           </div>
           <div className="flex gap-4 overflow-x-auto pb-2">
             {jumpBack.map((t) => (
@@ -105,15 +88,17 @@ export function OnlineHomeView() {
         </div>
       </section>
 
-      {seedQuery ? (
+      {becauseLabel || becauseTracks.length ? (
         <section>
-          <h2 className="mb-3 text-lg font-semibold tracking-tight">Because you searched “{seedQuery}”</h2>
-          {loading && !seedTracks.length ? (
+          <h2 className="mb-3 text-lg font-semibold tracking-tight">
+            Because you listened to {becauseLabel ? `“${becauseLabel}”` : "your mix"}
+          </h2>
+          {loading && !becauseTracks.length ? (
             <ShimmerCardGrid count={4} />
           ) : (
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4">
-              {seedTracks.map((t) => (
-                <NeonMixCard key={t.id} track={t} onPlay={() => playTrack(t)} onContext={openContextMenu} />
+            <div className="flex gap-4 overflow-x-auto pb-2">
+              {becauseTracks.map((t) => (
+                <NeonTrackCard key={t.id} track={t} onPlay={() => playTrack(t)} onContext={openContextMenu} />
               ))}
             </div>
           )}
@@ -121,17 +106,17 @@ export function OnlineHomeView() {
       ) : null}
 
       <section>
-        <h2 className="mb-3 text-lg font-semibold tracking-tight">Made for your taste</h2>
-        {loading && !taste.length ? (
+        <h2 className="mb-3 text-lg font-semibold tracking-tight">Made For You</h2>
+        {loading && !madeForYou.length ? (
           <ShimmerCardGrid count={8} />
         ) : (
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4">
-            {taste.map((t) => (
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+            {madeForYou.map((t) => (
               <NeonMixCard key={t.id} track={t} onPlay={() => playTrack(t)} onContext={openContextMenu} />
             ))}
           </div>
         )}
-        {overflow.length > 0 ? (
+        {overflow.length > 0 || madeForYou.length > 0 ? (
           <button
             type="button"
             onClick={loadMore}
@@ -140,6 +125,21 @@ export function OnlineHomeView() {
             Show More
           </button>
         ) : null}
+      </section>
+
+      <section>
+        <h2 className="mb-3 text-lg font-semibold tracking-tight">
+          {mood === "All" ? "Trending / Explore" : `Explore · ${mood}`}
+        </h2>
+        {loading && !trending.length && !hasRows ? (
+          <ShimmerCardGrid count={6} />
+        ) : (
+          <div className="flex gap-4 overflow-x-auto pb-2">
+            {trending.map((t) => (
+              <NeonTrackCard key={t.id} track={t} onPlay={() => playTrack(t)} onContext={openContextMenu} />
+            ))}
+          </div>
+        )}
       </section>
     </div>
   );

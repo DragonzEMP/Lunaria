@@ -5,6 +5,7 @@ import {
   mergeSyncDocuments,
   onlineSavedToTrack,
   type LunariaSyncDocument,
+  type RecentPlay,
   type Track,
 } from "@lunaria/core";
 import { useAppStore } from "../store/useAppStore";
@@ -51,6 +52,13 @@ export function buildSyncDocumentFromStore(): LunariaSyncDocument {
           thumbnailUrl: t.thumbnailUrl ?? "",
         })),
       })),
+      recentPlays: s.recentPlays.map((p) => ({
+        videoId: p.videoId,
+        title: p.title,
+        channel: p.channel,
+        thumbnailUrl: p.thumbnailUrl,
+        playedAt: p.playedAt,
+      })),
     },
     localBookmarks: {
       folderRoots: s.localFolder ? [s.localFolder] : [],
@@ -82,6 +90,14 @@ export function applySyncDocumentToStore(doc: LunariaSyncDocument): void {
     ),
   }));
 
+  const recentPlays: RecentPlay[] = (doc.online.recentPlays ?? []).map((p) => ({
+    videoId: p.videoId,
+    title: p.title,
+    channel: p.channel,
+    thumbnailUrl: p.thumbnailUrl,
+    playedAt: p.playedAt,
+  }));
+
   const localFolder = doc.localBookmarks.folderRoots[0] ?? useAppStore.getState().localFolder;
 
   useAppStore.setState({
@@ -91,6 +107,7 @@ export function applySyncDocumentToStore(doc: LunariaSyncDocument): void {
     searchHistory: doc.online.searchHistory,
     savedOnline,
     playlists,
+    recentPlays,
     localFolder,
   });
 }

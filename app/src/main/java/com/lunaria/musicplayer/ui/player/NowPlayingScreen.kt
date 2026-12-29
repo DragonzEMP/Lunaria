@@ -48,8 +48,10 @@ import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Replay10
@@ -109,6 +111,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.lunaria.musicplayer.R
 import com.lunaria.musicplayer.domain.model.AudioTrack
+import com.lunaria.musicplayer.lyrics.LyricsPreferences
 import com.lunaria.musicplayer.lyrics.LyricsRepository
 import com.lunaria.musicplayer.lyrics.LyricsResult
 import com.lunaria.musicplayer.online.AudioDownloadManager
@@ -171,15 +174,31 @@ fun NowPlayingScreen(
         }
     }
 
-    // Fetch and cache live lyrics whenever the active track changes
+    // Fetch and cache live lyrics whenever the active track or known duration changes
     var lyricsResult by remember { mutableStateOf(LyricsResult()) }
     var isLoadingLyrics by remember { mutableStateOf(false) }
+    val lyricsPrefs = remember { LyricsPreferences(context) }
+    var lyricsOffsetMs by remember { mutableStateOf(0L) }
+    val lyricsTrackKey = currentOnlineTrack?.videoId
+        ?: currentTrack?.let { "${it.id}|${it.title}|${it.artist}" }
+        ?: ""
+    val durationForLyrics = when {
+        durationMs > 0L -> durationMs
+        currentOnlineTrack != null && currentOnlineTrack!!.durationMs > 0L -> currentOnlineTrack!!.durationMs
+        else -> currentTrack?.duration ?: 0L
+    }
+    val durationSec = durationForLyrics / 1000L
+
+    LaunchedEffect(lyricsTrackKey) {
+        lyricsOffsetMs = if (lyricsTrackKey.isNotBlank()) lyricsPrefs.offsetFor(lyricsTrackKey) else 0L
+    }
 
     LaunchedEffect(
         currentTrack?.id,
         currentTrack?.title,
         currentTrack?.artist,
-        currentOnlineTrack?.videoId
+        currentOnlineTrack?.videoId,
+        durationSec,
     ) {
         val track = currentTrack
         if (track == null || track.title.isBlank()) {
@@ -191,9 +210,8 @@ fun NowPlayingScreen(
                 rawTitle = track.title,
                 rawArtist = track.artist,
                 rawAlbum = track.album,
-                durationMs = if (durationMs > 0L) durationMs else track.duration,
-                cacheKeyOverride = currentOnlineTrack?.videoId
-                    ?: "${track.id}|${track.title}|${track.artist}"
+                durationMs = durationForLyrics,
+                cacheKeyOverride = lyricsTrackKey.ifBlank { "${track.id}|${track.title}|${track.artist}" },
             )
             isLoadingLyrics = false
         }
@@ -904,6 +922,12 @@ fun NowPlayingScreen(
                         lyricsResult = lyricsResult,
                         isLoadingLyrics = isLoadingLyrics,
                         currentPosMs = currentPos,
+                        lyricsOffsetMs = lyricsOffsetMs,
+                        onNudgeLyrics = { delta ->
+                            coroutineScope.launch {
+                                lyricsOffsetMs = lyricsPrefs.nudge(lyricsTrackKey, delta)
+                            }
+                        },
                         maxDurationMs = maxDuration,
                         progressFraction = progressFraction,
                         onScrubChange = { fraction ->
@@ -934,6 +958,8 @@ private fun DiscAndLyricsView(
     lyricsResult: LyricsResult,
     isLoadingLyrics: Boolean,
     currentPosMs: Long,
+    lyricsOffsetMs: Long,
+    onNudgeLyrics: (Long) -> Unit,
     maxDurationMs: Long,
     progressFraction: Float,
     onScrubChange: (Float) -> Unit,
@@ -943,25 +969,18 @@ private fun DiscAndLyricsView(
 ) {
     val listState = rememberLazyListState()
 
-    val activeLineIndex = remember(lyricsResult, currentPosMs) {
+    val activeState = remember(lyricsResult, currentPosMs, lyricsOffsetMs) {
         if (!lyricsResult.isSynced || lyricsResult.syncedLines.isEmpty()) {
-            -1
+            com.lunaria.musicplayer.lyrics.ActiveLyricState(-1, false)
         } else {
-            var idx = -1
-            for (i in lyricsResult.syncedLines.indices) {
-                if (lyricsResult.syncedLines[i].timeMs <= currentPosMs) {
-                    idx = i
-                } else {
-                    break
-                }
-            }
-            idx
+            LyricsRepository.resolveActiveLyric(lyricsResult.syncedLines, currentPosMs + lyricsOffsetMs)
         }
     }
+    val activeLineIndex = activeState.index
 
     // Keep the currently active synced line centered smoothly as playback progresses
-    LaunchedEffect(activeLineIndex, lyricsResult.isSynced) {
-        if (lyricsResult.isSynced && activeLineIndex >= 0) {
+    LaunchedEffect(activeLineIndex, activeState.instrumental, lyricsResult.isSynced) {
+        if (lyricsResult.isSynced && activeLineIndex >= 0 && !activeState.instrumental) {
             // Wait briefly if LazyColumn hasn't finished initial measurement
             if (listState.layoutInfo.viewportSize.height == 0) {
                 delay(50)
@@ -1023,6 +1042,37 @@ private fun DiscAndLyricsView(
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center
                 )
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = { onNudgeLyrics(-LyricsRepository.OFFSET_STEP_MS) },
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Remove,
+                        contentDescription = "Lyrics earlier 0.5s",
+                        tint = MetallicMuted,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+                Text(
+                    text = LyricsRepository.formatOffset(lyricsOffsetMs),
+                    color = MetallicMuted,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                IconButton(
+                    onClick = { onNudgeLyrics(LyricsRepository.OFFSET_STEP_MS) },
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = "Lyrics later 0.5s",
+                        tint = MetallicMuted,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
             }
 
             if (isOnlineTrack) {
@@ -1102,15 +1152,20 @@ private fun DiscAndLyricsView(
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         itemsIndexed(lyricsResult.syncedLines) { index, line ->
-                            val isActive = index == activeLineIndex
+                            val isActive = index == activeLineIndex && !activeState.instrumental
+                            val isGap = index == activeLineIndex && activeState.instrumental
                             val lineAlpha by animateFloatAsState(
-                                targetValue = if (isActive) 1.0f else 0.4f,
+                                targetValue = if (isActive || isGap) 1.0f else 0.4f,
                                 animationSpec = tween(220),
                                 label = "LyricAlpha_$index"
                             )
                             Text(
-                                text = line.text,
-                                color = if (isActive) SecondaryAccent else MetallicText.copy(alpha = lineAlpha),
+                                text = if (line.instrumental || line.text.isBlank()) "♪" else line.text,
+                                color = when {
+                                    isActive -> SecondaryAccent
+                                    isGap -> SecondaryAccent.copy(alpha = 0.8f)
+                                    else -> MetallicText.copy(alpha = lineAlpha)
+                                },
                                 style = if (isActive) {
                                     TextStyle(
                                         fontSize = 20.sp,
@@ -1133,7 +1188,7 @@ private fun DiscAndLyricsView(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(10.dp))
-                                    .clickable { onSeekToTimestamp(line.timeMs) }
+                                    .clickable { onSeekToTimestamp((line.timeMs - lyricsOffsetMs).coerceAtLeast(0L)) }
                                     .padding(horizontal = 10.dp, vertical = 4.dp)
                             )
                         }

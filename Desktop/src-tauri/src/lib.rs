@@ -480,7 +480,7 @@ pub fn run() {
                 "deviceId": device_id,
                 "theme": { "paletteId": "celestial", "visualizerStyle": "led_spectrum" },
                 "eq": {},
-                "online": { "searchHistory": [], "savedTracks": [], "playlists": [] },
+                "online": { "searchHistory": [], "savedTracks": [], "playlists": [], "recentPlays": [] },
                 "localBookmarks": { "folderRoots": [] },
             });
 

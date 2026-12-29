@@ -10,6 +10,7 @@ import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import com.lunaria.musicplayer.online.model.OnlinePlaylist
 import com.lunaria.musicplayer.online.model.OnlineTrack
+import com.lunaria.musicplayer.online.model.RecentPlay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
@@ -25,10 +26,16 @@ class OnlineRepository(private val context: Context) {
     private val keySearchHistory = stringPreferencesKey("online_search_history")
     private val keySavedTracks = stringPreferencesKey("online_saved_tracks")
     private val keyPlaylists = stringPreferencesKey("online_playlists")
+    private val keyRecentPlays = stringPreferencesKey("online_recent_plays")
 
     private val listStringType = object : TypeToken<List<String>>() {}.type
     private val trackListType = object : TypeToken<List<OnlineTrack>>() {}.type
     private val playlistListType = object : TypeToken<List<OnlinePlaylist>>() {}.type
+    private val recentPlayListType = object : TypeToken<List<RecentPlay>>() {}.type
+
+    companion object {
+        const val RECENT_PLAYS_CAP = 20
+    }
 
     // MARK: - Search History
     val searchHistory: Flow<List<String>> = context.onlineDataStore.data.map { prefs ->
@@ -146,6 +153,40 @@ class OnlineRepository(private val context: Context) {
         return isNowSaved
     }
 
+    val recentPlays: Flow<List<RecentPlay>> = context.onlineDataStore.data.map { prefs ->
+        val json = prefs[keyRecentPlays] ?: return@map emptyList()
+        try {
+            gson.fromJson<List<RecentPlay>>(json, recentPlayListType) ?: emptyList()
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    suspend fun recordRecentPlay(track: OnlineTrack) {
+        if (track.videoId.isBlank()) return
+        context.onlineDataStore.edit { prefs ->
+            val json = prefs[keyRecentPlays]
+            val currentList = try {
+                if (json != null) gson.fromJson<List<RecentPlay>>(json, recentPlayListType)?.toMutableList() ?: mutableListOf()
+                else mutableListOf()
+            } catch (_: Exception) {
+                mutableListOf()
+            }
+            currentList.removeAll { it.videoId == track.videoId }
+            currentList.add(
+                0,
+                RecentPlay(
+                    videoId = track.videoId,
+                    title = track.title,
+                    channel = track.channel,
+                    thumbnailUrl = track.thumbnailUrl,
+                    playedAt = Instant.now().toString(),
+                ),
+            )
+            prefs[keyRecentPlays] = gson.toJson(currentList.take(RECENT_PLAYS_CAP))
+        }
+    }
+
     // MARK: - Custom Playlists
     val playlists: Flow<List<OnlinePlaylist>> = context.onlineDataStore.data.map { prefs ->
         val json = prefs[keyPlaylists] ?: return@map emptyList()
@@ -250,11 +291,24 @@ class OnlineRepository(private val context: Context) {
                     })
                 },
             )
+            prefs[keyRecentPlays] = gson.toJson(
+                online.recentPlays.map {
+                    RecentPlay(it.videoId, it.title, it.channel, it.thumbnailUrl, it.playedAt)
+                },
+            )
         }
     }
 
-    suspend fun snapshotForSync(): Triple<List<String>, List<OnlineTrack>, List<OnlinePlaylist>> {
-        val prefs = context.onlineDataStore.data.firstOrNull() ?: return Triple(emptyList(), emptyList(), emptyList())
+    data class OnlineSnapshot(
+        val history: List<String>,
+        val saved: List<OnlineTrack>,
+        val playlists: List<OnlinePlaylist>,
+        val recentPlays: List<RecentPlay>,
+    )
+
+    suspend fun snapshotForSync(): OnlineSnapshot {
+        val prefs = context.onlineDataStore.data.firstOrNull()
+            ?: return OnlineSnapshot(emptyList(), emptyList(), emptyList(), emptyList())
         val history = prefs[keySearchHistory]?.let {
             try {
                 gson.fromJson<List<String>>(it, listStringType) ?: emptyList()
@@ -276,6 +330,13 @@ class OnlineRepository(private val context: Context) {
                 emptyList()
             }
         } ?: emptyList()
-        return Triple(history, saved, playlists)
+        val recents = prefs[keyRecentPlays]?.let {
+            try {
+                gson.fromJson<List<RecentPlay>>(it, recentPlayListType) ?: emptyList()
+            } catch (_: Exception) {
+                emptyList()
+            }
+        } ?: emptyList()
+        return OnlineSnapshot(history, saved, playlists, recents)
     }
 }
